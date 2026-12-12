@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  displayName  String
+  country      String   @default("CI")
+  currency     String   @default("XOF")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  accounts      Account[]
+  operations    Operation[]
+  budgets       Budget[]
+  goals         Goal[]
+  debts         Debt[]
+  categories    Category[]
+  notifications Notification[]
+}
+
+model Account {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  type        String   // cash, mobile_money, bank
+  operator    String?  // Wave, Orange Money, MTN MoMo, Moov Money
+  phoneNumber String?
+  balance     Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operations Operation[]
+
+  @@index([userId])
+}
+
+model Category {
+  id     String @id @default(cuid())
+  userId String
+  name   String
+  icon   String @default("📦")
+  type   String // expense, income
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operations Operation[]
+  budgetLines BudgetLine[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Operation {
+  id          String   @id @default(cuid())
+  userId      String
+  accountId   String
+  categoryId  String?
+  type        String   // expense, income, transfer
+  amount      Int
+  description String
+  nature      String   @default("personal") // personal, for_someone
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  transferToAccountId String?
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account  Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([accountId])
+}
+
+model Budget {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  total     Int
+  month     Int
+  year      Int
+  createdAt DateTime @default(now())
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lines BudgetLine[]
+
+  @@unique([userId, month, year])
+  @@index([userId])
+}
+
+model BudgetLine {
+  id         String @id @default(cuid())
+  budgetId   String
+  categoryId String
+  limit      Int
+
+  budget   Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, categoryId])
+}
+
+model Goal {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  group       String?
+  targetAmount Int
+  currentAmount Int    @default(0)
+  targetDate  DateTime?
+  rhythm      String   @default("monthly") // weekly, monthly
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contributions GoalContribution[]
+
+  @@index([userId])
+}
+
+model GoalContribution {
+  id        String   @id @default(cuid())
+  goalId    String
+  amount    Int
+  date      DateTime @default(now())
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+}
+
+model Debt {
+  id              String   @id @default(cuid())
+  userId          String
+  personName      String
+  direction       String   // receivable, payable
+  initialAmount   Int
+  remainingAmount Int
+  reason          String?
+  dueDate         DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repayments DebtRepayment[]
+
+  @@index([userId])
+}
+
+model DebtRepayment {
+  id     String   @id @default(cuid())
+  debtId String
+  amount Int
+  note   String?
+  date   DateTime @default(now())
+
+  debt Debt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+
+  @@index([debtId])
+}
+
+model Notification {
+  id     String   @id @default(cuid())
+  userId String
+  type   String   // budget_alert, goal_progress, debt_due, system
+  title  String
+  body   String
+  read   Boolean  @default(false)
+  date   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}

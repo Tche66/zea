@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+*.js.map
+AUDIT-PROTOTYPE-ZELYA.md
+PLAN-FRONTEND.md
+ZELYA PROTOTYPE/
+code.zip

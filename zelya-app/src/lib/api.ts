@@ -1,0 +1,248 @@
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+
+function getToken(): string | null {
+  return localStorage.getItem("zea-token");
+}
+
+export function setToken(token: string) {
+  localStorage.setItem("zea-token", token);
+}
+
+export function clearToken() {
+  localStorage.removeItem("zea-token");
+}
+
+export function isLoggedIn(): boolean {
+  return !!getToken();
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: { ...headers, ...(options.headers as Record<string, string>) },
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message || `Erreur ${res.status}`);
+  }
+
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>(path),
+  post: <T>(path: string, data?: unknown) =>
+    request<T>(path, { method: "POST", body: data ? JSON.stringify(data) : undefined }),
+  patch: <T>(path: string, data: unknown) =>
+    request<T>(path, { method: "PATCH", body: JSON.stringify(data) }),
+  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+};
+
+// ── Auth ──
+export const authApi = {
+  register: (email: string, password: string, displayName: string) =>
+    api.post<{ token: string; user: User }>("/auth/register", { email, password, displayName }),
+  login: (email: string, password: string) =>
+    api.post<{ token: string; user: User }>("/auth/login", { email, password }),
+  me: () => api.get<User>("/auth/me"),
+};
+
+// ── Accounts ──
+export const accountsApi = {
+  list: () => api.get<Account[]>("/accounts"),
+  get: (id: string) => api.get<Account>(`/accounts/${id}`),
+  create: (data: CreateAccount) => api.post<Account>("/accounts", data),
+  update: (id: string, data: Partial<CreateAccount>) => api.patch<Account>(`/accounts/${id}`, data),
+  delete: (id: string) => api.delete(`/accounts/${id}`),
+  total: () => api.get<number>("/accounts/total"),
+};
+
+// ── Operations ──
+export const operationsApi = {
+  list: (filters?: { type?: string; search?: string }) => {
+    const params = new URLSearchParams();
+    if (filters?.type && filters.type !== "all") params.set("type", filters.type);
+    if (filters?.search) params.set("search", filters.search);
+    const qs = params.toString();
+    return api.get<Operation[]>(`/operations${qs ? `?${qs}` : ""}`);
+  },
+  get: (id: string) => api.get<Operation>(`/operations/${id}`),
+  create: (data: CreateOperation) => api.post<Operation>("/operations", data),
+  delete: (id: string) => api.delete(`/operations/${id}`),
+  summary: (month?: number, year?: number) => {
+    const params = new URLSearchParams();
+    if (month) params.set("month", String(month));
+    if (year) params.set("year", String(year));
+    const qs = params.toString();
+    return api.get<{ totalExpenses: number; totalIncome: number }>(`/operations/summary${qs ? `?${qs}` : ""}`);
+  },
+};
+
+// ── Budgets ──
+export const budgetsApi = {
+  current: () => api.get<BudgetDetail | null>("/budgets/current"),
+  create: (data: { total: number; lines: { categoryId: string; limit: number }[] }) =>
+    api.post("/budgets", data),
+};
+
+// ── Goals ──
+export const goalsApi = {
+  list: () => api.get<Goal[]>("/goals"),
+  get: (id: string) => api.get<Goal>(`/goals/${id}`),
+  create: (data: CreateGoal) => api.post<Goal>("/goals", data),
+  contribute: (id: string, amount: number) => api.post(`/goals/${id}/contribute`, { amount }),
+  delete: (id: string) => api.delete(`/goals/${id}`),
+};
+
+// ── Debts ──
+export const debtsApi = {
+  list: () => api.get<Debt[]>("/debts"),
+  get: (id: string) => api.get<Debt>(`/debts/${id}`),
+  create: (data: CreateDebt) => api.post<Debt>("/debts", data),
+  repay: (id: string, amount: number, note?: string) => api.post(`/debts/${id}/repay`, { amount, note }),
+  summary: () => api.get<DebtSummary>("/debts/summary"),
+  delete: (id: string) => api.delete(`/debts/${id}`),
+};
+
+// ── Notifications ──
+export const notificationsApi = {
+  list: () => api.get<Notification[]>("/notifications"),
+  markRead: (id: string) => api.patch(`/notifications/${id}/read`, {}),
+  markAllRead: () => api.post("/notifications/read-all"),
+  unreadCount: () => api.get<number>("/notifications/unread-count"),
+};
+
+// ── Types ──
+export type User = {
+  id: string;
+  email: string;
+  displayName: string;
+  country: string;
+  currency: string;
+};
+
+export type Account = {
+  id: string;
+  name: string;
+  type: string;
+  operator?: string;
+  phoneNumber?: string;
+  balance: number;
+  createdAt: string;
+};
+
+export type CreateAccount = {
+  name: string;
+  type: string;
+  operator?: string;
+  phoneNumber?: string;
+  balance?: number;
+};
+
+export type Category = {
+  id: string;
+  name: string;
+  icon: string;
+  type: string;
+};
+
+export type Operation = {
+  id: string;
+  accountId: string;
+  categoryId?: string;
+  type: string;
+  amount: number;
+  description: string;
+  nature: string;
+  date: string;
+  account: Account;
+  category?: Category;
+};
+
+export type CreateOperation = {
+  accountId: string;
+  categoryId?: string;
+  type: string;
+  amount: number;
+  description: string;
+  nature?: string;
+  date?: string;
+  transferToAccountId?: string;
+};
+
+export type BudgetDetail = {
+  id: string;
+  total: number;
+  totalSpent: number;
+  percent: number;
+  remaining: number;
+  lines: {
+    categoryId: string;
+    categoryName: string;
+    categoryIcon: string;
+    limit: number;
+    spent: number;
+    percent: number;
+  }[];
+};
+
+export type Goal = {
+  id: string;
+  title: string;
+  group?: string;
+  targetAmount: number;
+  currentAmount: number;
+  targetDate?: string;
+  rhythm: string;
+  contributions: { id: string; amount: number; date: string }[];
+};
+
+export type CreateGoal = {
+  title: string;
+  group?: string;
+  targetAmount: number;
+  currentAmount?: number;
+  targetDate?: string;
+  rhythm?: string;
+};
+
+export type Debt = {
+  id: string;
+  personName: string;
+  direction: string;
+  initialAmount: number;
+  remainingAmount: number;
+  reason?: string;
+  dueDate?: string;
+  repayments: { id: string; amount: number; note?: string; date: string }[];
+};
+
+export type CreateDebt = {
+  personName: string;
+  direction: string;
+  initialAmount: number;
+  reason?: string;
+  dueDate?: string;
+};
+
+export type DebtSummary = {
+  receivable: { total: number; count: number };
+  payable: { total: number; count: number };
+};
+
+export type Notification = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  read: boolean;
+  date: string;
+};
