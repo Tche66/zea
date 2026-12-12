@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: zea-api
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npm run start:prod
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FRONTEND_URL
+        value: https://zea-frontend.vercel.app
+      - key: NODE_ENV
+        value: production
