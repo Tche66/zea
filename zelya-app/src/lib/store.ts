@@ -22,27 +22,32 @@ export function useStore() {
       return;
     }
     try {
-      const [me, accs, ops, bud, gls, dbs, notifs] = await Promise.all([
-        authApi.me(),
-        accountsApi.list(),
-        operationsApi.list(),
-        budgetsApi.current(),
-        goalsApi.list(),
-        debtsApi.list(),
-        notificationsApi.list(),
-      ]);
+      const me = await authApi.me();
       setUser(me);
-      setAccounts(accs);
-      setOperations(ops);
-      setBudget(bud);
-      setGoals(gls);
-      setDebts(dbs);
-      setNotifications(notifs);
       setAuthenticated(true);
     } catch {
       clearToken();
       setAuthenticated(false);
+      setLoading(false);
+      return;
     }
+    const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+      try { return await fn(); } catch { return fallback; }
+    };
+    const [accs, ops, bud, gls, dbs, notifs] = await Promise.all([
+      safe(() => accountsApi.list(), []),
+      safe(() => operationsApi.list(), []),
+      safe(() => budgetsApi.current(), null),
+      safe(() => goalsApi.list(), []),
+      safe(() => debtsApi.list(), []),
+      safe(() => notificationsApi.list(), []),
+    ]);
+    setAccounts(accs);
+    setOperations(ops);
+    setBudget(bud);
+    setGoals(gls);
+    setDebts(dbs);
+    setNotifications(notifs);
     setLoading(false);
   }, []);
 

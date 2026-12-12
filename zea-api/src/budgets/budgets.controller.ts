@@ -9,8 +9,9 @@ export class BudgetsController {
   constructor(private svc: BudgetsService) {}
 
   @Get('current')
-  getCurrent(@CurrentUser() u: { userId: string }) {
-    return this.svc.getCurrent(u.userId);
+  async getCurrent(@CurrentUser() u: { userId: string }) {
+    const budget = await this.svc.getCurrent(u.userId);
+    return budget ?? { id: null, total: 0, totalSpent: 0, percent: 0, remaining: 0, lines: [] };
   }
 
   @Post()
