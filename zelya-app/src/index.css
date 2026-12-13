@@ -706,6 +706,52 @@ button.transaction-card:hover { transform: translateY(-3px); box-shadow: var(--s
 .ai-entry-link { width: 100%; margin: -12px 0 20px; padding: 17px; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 13px; text-align: left; border: 1px solid rgba(118,87,255,.15); border-radius: 20px; background: #f0edff; }
 .ai-entry-link > span:first-child { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; color: white; background: var(--violet); }.ai-entry-link > span:nth-child(2) { display: grid; gap: 3px; }.ai-entry-link strong { font-size: 14px; }.ai-entry-link small { color: var(--muted); font-size: 10px; }.ai-entry-link b { color: var(--violet); }
 
+/* ── Recurring Rules ── */
+.recurring-list { display: grid; gap: 12px; margin-top: 24px; }
+.recurring-item {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: rgba(255,255,255,.9);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  transition: transform .2s, opacity .2s;
+}
+.recurring-item.inactive { opacity: .5; }
+.recurring-item:hover { transform: translateX(3px); }
+.recurring-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 800;
+  background: #effbdc;
+  color: #6f9c23;
+}
+.recurring-item .recurring-mark { background: #fff0ed; color: var(--coral); }
+.recurring-item:has(.recurring-mark:first-child) .recurring-mark { background: #fff0ed; color: var(--coral); }
+.recurring-info { display: grid; gap: 5px; }
+.recurring-info strong { font-size: 15px; letter-spacing: -.01em; }
+.recurring-info small { color: var(--muted); font-size: 12px; }
+.recurring-actions { display: flex; gap: 8px; align-items: center; }
+.toggle-on, .toggle-off {
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .03em;
+  transition: background .15s;
+}
+.toggle-on { background: #e9f8dc; color: #518516; }
+.toggle-off { background: var(--soft); color: var(--muted); }
+.recurring-del { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-size: 13px; color: var(--muted); background: var(--soft); transition: background .15s, color .15s; }
+.recurring-del:hover { background: rgba(255,124,112,.1); color: var(--coral); }
+
 /* ── Settings / Categories ── */
 .settings-danger { color: var(--coral); }
 .settings-danger:hover { background: rgba(255,124,112,.04); }

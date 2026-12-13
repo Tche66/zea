@@ -124,6 +124,24 @@ export const notificationsApi = {
   unreadCount: () => api.get<number>("/notifications/unread-count"),
 };
 
+// ── Export ──
+export const exportApi = {
+  json: () => api.get<unknown>("/export/json"),
+  csvUrl: () => {
+    const token = getToken();
+    const base = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+    return `${base}/export/csv?token=${token}`;
+  },
+};
+
+// ── Recurring Rules ──
+export const recurringApi = {
+  list: () => api.get<RecurringRule[]>("/recurring-rules"),
+  create: (data: CreateRecurringRule) => api.post<RecurringRule>("/recurring-rules", data),
+  toggle: (id: string) => api.patch<RecurringRule>(`/recurring-rules/${id}/toggle`, {}),
+  delete: (id: string) => api.delete(`/recurring-rules/${id}`),
+};
+
 // ── Categories ──
 export const categoriesApi = {
   list: () => api.get<Category[]>("/categories"),
@@ -337,4 +355,34 @@ export type MonthComparison = {
   incomeChange: number;
   expensesChange: number;
   netChange: number;
+};
+
+export type RecurringRule = {
+  id: string;
+  accountId: string;
+  categoryId?: string;
+  type: string;
+  amount: number;
+  description: string;
+  nature: string;
+  frequency: string;
+  dayOfMonth?: number;
+  dayOfWeek?: number;
+  active: boolean;
+  nextRunAt: string;
+  lastRunAt?: string;
+  account: Account;
+  category?: Category;
+};
+
+export type CreateRecurringRule = {
+  accountId: string;
+  categoryId?: string;
+  type: string;
+  amount: number;
+  description: string;
+  nature?: string;
+  frequency: string;
+  dayOfMonth?: number;
+  dayOfWeek?: number;
 };

@@ -9,6 +9,8 @@ import { DebtsModule } from './debts/debts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { FinancialEngineModule } from './financial-engine/financial-engine.module';
 import { CategoriesModule } from './categories/categories.module';
+import { RecurringRulesModule } from './recurring-rules/recurring-rules.module';
+import { ExportModule } from './export/export.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { CategoriesModule } from './categories/categories.module';
     NotificationsModule,
     FinancialEngineModule,
     CategoriesModule,
+    RecurringRulesModule,
+    ExportModule,
   ],
 })
 export class AppModule {}

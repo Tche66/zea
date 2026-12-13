@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useStore } from "./lib/store";
 import {
-  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi, categoriesApi,
-  type Account, type Operation, type Goal, type Debt, type BudgetDetail, type Notification, type Category,
+  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi, categoriesApi, recurringApi, exportApi,
+  type Account, type Operation, type Goal, type Debt, type BudgetDetail, type Notification, type Category, type RecurringRule,
   type FinancialSummary, type CashFlow, type MonthComparison,
 } from "./lib/api";
 
@@ -30,7 +30,9 @@ type Screen =
   | "account-detail"
   | "account-form"
   | "statistics"
-  | "settings";
+  | "settings"
+  | "recurring"
+  | "recurring-form";
 
 const money = (value: number) =>
   new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
@@ -790,10 +792,37 @@ function Profile({ navigate, userName, userEmail, onLogout }: { navigate: (scree
         <button onClick={() => navigate("settings")}><span><strong>Catégories</strong><small>Ajouter, modifier ou supprimer des catégories</small></span><b>→</b></button>
         <button onClick={() => navigate("accounts")}><span><strong>Mes comptes</strong><small>Gérer tes poches d'argent</small></span><b>→</b></button>
         <button onClick={() => navigate("goals")}><span><strong>Objectifs</strong><small>Suivre ta progression d'épargne</small></span><b>→</b></button>
+        <button onClick={() => navigate("recurring")}><span><strong>Récurrences</strong><small>Opérations automatiques (loyer, forfait...)</small></span><b>→</b></button>
       </div>
       <h3 className="eyebrow">MES DONNÉES</h3>
       <div className="settings-card">
-        <button><span><strong>Exporter mes données</strong><small>Format CSV ou JSON</small></span><b>→</b></button>
+        <button onClick={async () => {
+          try {
+            const data = await exportApi.json();
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `zea-export-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          } catch { alert("Erreur lors de l'export"); }
+        }}><span><strong>Exporter en JSON</strong><small>Toutes tes données</small></span><b>↓</b></button>
+        <button onClick={async () => {
+          try {
+            const token = localStorage.getItem("zea-token");
+            const base = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+            const res = await fetch(`${base}/export/csv`, { headers: { Authorization: `Bearer ${token}` } });
+            const text = await res.text();
+            const blob = new Blob([text], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `zea-export-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+          } catch { alert("Erreur lors de l'export"); }
+        }}><span><strong>Exporter en CSV</strong><small>Opérations pour tableur</small></span><b>↓</b></button>
         <button className="settings-danger"><span><strong>Supprimer mon compte</strong><small>Toutes tes données seront effacées</small></span><b>→</b></button>
       </div>
       <Banner><strong>ZEA ne détient aucun fonds.</strong><span>Tu peux exporter ou supprimer tes données à tout moment.</span></Banner>
@@ -1271,6 +1300,128 @@ function OperationFormScreen({ navigate, accounts, onDone }: { navigate: (screen
   );
 }
 
+// ── Recurring Rules ──
+
+const freqLabels: Record<string, string> = { daily: "Quotidien", weekly: "Hebdomadaire", monthly: "Mensuel" };
+const dayNames = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+
+function RecurringScreen({ navigate }: { navigate: (screen: Screen) => void }) {
+  const [rules, setRules] = useState<RecurringRule[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setRules(await recurringApi.list()); } catch { /* empty */ }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleToggle = async (id: string) => {
+    try { await recurringApi.toggle(id); await load(); } catch (err: unknown) { alert(err instanceof Error ? err.message : "Erreur"); }
+  };
+
+  const handleDelete = async (id: string, desc: string) => {
+    if (!confirm(`Supprimer la règle "${desc}" ?`)) return;
+    try { await recurringApi.delete(id); await load(); } catch (err: unknown) { alert(err instanceof Error ? err.message : "Erreur"); }
+  };
+
+  return (
+    <>
+      <PageTitle title="Récurrences" subtitle="Automatise tes opérations régulières." />
+      <Button onClick={() => navigate("recurring-form")}><Icon name="plus" /> Nouvelle récurrence</Button>
+      {loading ? (
+        <div style={{ padding: "40px 0", textAlign: "center", color: "var(--muted)" }}>Chargement...</div>
+      ) : rules.length === 0 ? (
+        <div className="empty-state" style={{ marginTop: 40 }}><strong>Aucune récurrence</strong><span>Ajoute un loyer, un forfait ou un salaire récurrent.</span></div>
+      ) : (
+        <div className="recurring-list">
+          {rules.map((rule) => (
+            <div className={`recurring-item${rule.active ? "" : " inactive"}`} key={rule.id}>
+              <span className="recurring-mark">{rule.type === "income" ? "↑" : "↓"}</span>
+              <div className="recurring-info">
+                <strong>{rule.description}</strong>
+                <small>{freqLabels[rule.frequency] ?? rule.frequency} · {rule.account.name} · {money(rule.amount)} F</small>
+                {rule.frequency === "monthly" && rule.dayOfMonth && <small>Le {rule.dayOfMonth} du mois</small>}
+                {rule.frequency === "weekly" && rule.dayOfWeek != null && <small>Chaque {dayNames[rule.dayOfWeek]}</small>}
+              </div>
+              <div className="recurring-actions">
+                <button className={rule.active ? "toggle-on" : "toggle-off"} onClick={() => handleToggle(rule.id)}>{rule.active ? "ON" : "OFF"}</button>
+                <button className="recurring-del" onClick={() => handleDelete(rule.id, rule.description)}>✕</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Banner><span>Les récurrences créent automatiquement une opération à chaque échéance. Tu peux les activer ou désactiver à tout moment.</span></Banner>
+    </>
+  );
+}
+
+function RecurringFormScreen({ navigate, accounts }: { navigate: (screen: Screen) => void; accounts: Account[] }) {
+  const [type, setType] = useState("expense");
+  const [frequency, setFrequency] = useState("monthly");
+  const [dayOfMonth, setDayOfMonth] = useState(1);
+  const [dayOfWeek, setDayOfWeek] = useState(1);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const descRef = useRef<HTMLInputElement>(null);
+  const [accountName, setAccountName] = useState(accounts[0]?.name ?? "");
+  const accountNames = accounts.map((a) => a.name);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = amountRef.current?.value.replace(/\D/g, "") ?? "0";
+    const amount = parseInt(raw) || 0;
+    const description = descRef.current?.value ?? "";
+    if (amount <= 0 || !description.trim()) { alert("Montant et description requis"); return; }
+    const acc = accounts.find((a) => a.name === accountName);
+    if (!acc) { alert("Sélectionne un compte"); return; }
+    try {
+      await recurringApi.create({
+        accountId: acc.id,
+        type,
+        amount,
+        description: description.trim(),
+        frequency,
+        dayOfMonth: frequency === "monthly" ? dayOfMonth : undefined,
+        dayOfWeek: frequency === "weekly" ? dayOfWeek : undefined,
+      });
+      navigate("recurring");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Erreur");
+    }
+  };
+
+  return (
+    <>
+      <PageTitle title="Nouvelle récurrence" subtitle="Définis une opération qui se répète." />
+      <form onSubmit={submit} className="form-stack">
+        <div className="choice-row pill">
+          <button type="button" className={type === "expense" ? "selected" : ""} onClick={() => setType("expense")}>Dépense</button>
+          <button type="button" className={type === "income" ? "selected" : ""} onClick={() => setType("income")}>Revenu</button>
+        </div>
+        <Field label="DESCRIPTION" defaultValue="" inputRef={descRef} />
+        <label className="amount-field"><span>MONTANT</span><input ref={amountRef} defaultValue="" placeholder="0" /></label>
+        {accountNames.length > 0 && <Selector label="COMPTE" items={accountNames} selected={accountName} setSelected={setAccountName} />}
+        <div className="field"><span>FRÉQUENCE</span>
+          <div className="choice-row">
+            <button type="button" className={frequency === "daily" ? "selected" : ""} onClick={() => setFrequency("daily")}>Quotidien</button>
+            <button type="button" className={frequency === "weekly" ? "selected" : ""} onClick={() => setFrequency("weekly")}>Hebdo</button>
+            <button type="button" className={frequency === "monthly" ? "selected" : ""} onClick={() => setFrequency("monthly")}>Mensuel</button>
+          </div>
+        </div>
+        {frequency === "monthly" && (
+          <Selector label="JOUR DU MOIS" items={["1", "5", "10", "15", "20", "25", "28"]} selected={String(dayOfMonth)} setSelected={(v) => setDayOfMonth(parseInt(v))} />
+        )}
+        {frequency === "weekly" && (
+          <Selector label="JOUR DE LA SEMAINE" items={dayNames} selected={dayNames[dayOfWeek]} setSelected={(v) => setDayOfWeek(dayNames.indexOf(v))} />
+        )}
+        <Button type="submit">Créer la récurrence <Icon name="arrow" /></Button>
+      </form>
+    </>
+  );
+}
+
 // ── Settings (Categories CRUD) ──
 
 function SettingsScreen({ navigate }: { navigate: (screen: Screen) => void }) {
@@ -1620,6 +1771,8 @@ export default function App() {
       {screen === "account-form" && <AccountFormScreen navigate={navigate} onDone={store.refreshAccounts} />}
       {screen === "statistics" && <StatisticsScreen navigate={navigate} />}
       {screen === "settings" && <SettingsScreen navigate={navigate} />}
+      {screen === "recurring" && <RecurringScreen navigate={navigate} />}
+      {screen === "recurring-form" && <RecurringFormScreen navigate={navigate} accounts={store.accounts} />}
     </Layout>
   );
 }
