@@ -226,27 +226,33 @@ function Header({
 function BottomNav({
   active,
   navigate,
+  onQuickAdd,
 }: {
   active?: "home" | "activity" | "insights" | "coach";
   navigate: (screen: Screen) => void;
+  onQuickAdd: () => void;
 }) {
-  const items = [
+  const left = [
     { id: "home", label: "Accueil", icon: "home", screen: "dashboard" },
     { id: "activity", label: "Activité", icon: "activity", screen: "activity" },
+  ] as const;
+  const right = [
     { id: "insights", label: "Insights", icon: "insights", screen: "statistics" },
     { id: "coach", label: "Coach", icon: "coach", screen: "coach" },
   ] as const;
   return (
-    <nav className="bottom-nav" aria-label="Navigation principale">
-      {items.map((item) => (
-        <button
-          key={item.id}
-          className={active === item.id ? "active" : ""}
-          onClick={() => navigate(item.screen)}
-        >
-          <span className="nav-marker" />
-          <Icon name={item.icon} />
-          <span>{item.label}</span>
+    <nav className="bottom-nav bottom-nav-5" aria-label="Navigation principale">
+      {left.map((item) => (
+        <button key={item.id} className={active === item.id ? "active" : ""} onClick={() => navigate(item.screen)}>
+          <span className="nav-marker" /><Icon name={item.icon} /><span>{item.label}</span>
+        </button>
+      ))}
+      <button className="nav-fab" onClick={onQuickAdd} aria-label="Saisie rapide">
+        <Icon name="plus" size={28} />
+      </button>
+      {right.map((item) => (
+        <button key={item.id} className={active === item.id ? "active" : ""} onClick={() => navigate(item.screen)}>
+          <span className="nav-marker" /><Icon name={item.icon} /><span>{item.label}</span>
         </button>
       ))}
     </nav>
@@ -262,6 +268,7 @@ function Layout({
   userInitial,
   userName,
   onLogout,
+  onQuickAdd,
 }: {
   children: ReactNode;
   active?: "home" | "activity" | "insights" | "coach";
@@ -271,12 +278,13 @@ function Layout({
   userInitial: string;
   userName: string;
   onLogout: () => void;
+  onQuickAdd: () => void;
 }) {
   return (
     <div className="phone-shell">
       <Header menuOpen={menuOpen} setMenuOpen={setMenuOpen} navigate={navigate} userInitial={userInitial} userName={userName} onLogout={onLogout} />
       <main>{children}</main>
-      <BottomNav active={active} navigate={navigate} />
+      <BottomNav active={active} navigate={navigate} onQuickAdd={onQuickAdd} />
     </div>
   );
 }
@@ -472,6 +480,122 @@ function Dashboard({
       </div>
       <Banner><strong>ZEA ne détient aucun fonds.</strong><span>Tes chiffres viennent uniquement de tes déclarations.</span></Banner>
     </>
+  );
+}
+
+// ── Quick Entry (2-click, zero AI) ──
+
+function QuickEntry({ accounts, onSaved, onClose }: { accounts: Account[]; onSaved: () => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [listening, setListening] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  const parsed = text.trim() ? analyseExpense(text) : null;
+
+  const startVoice = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) { alert("La reconnaissance vocale n'est pas supportée sur ce navigateur."); return; }
+    const recognition = new SpeechRecognition();
+    recognition.lang = "fr-FR";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    setListening(true);
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript;
+      setText(transcript);
+      setListening(false);
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    recognition.start();
+  };
+
+  const save = async () => {
+    if (!parsed || saving) return;
+    const acc = accounts.find((a) => a.name === parsed.account);
+    if (!acc) { alert(`Compte "${parsed.account}" introuvable. Crée-le d'abord.`); return; }
+    setSaving(true);
+    try {
+      await operationsApi.create({
+        accountId: acc.id,
+        type: parsed.type === "Revenu" ? "income" : "expense",
+        amount: parsed.amount,
+        description: parsed.description,
+      });
+      onSaved();
+      setDone(true);
+      setTimeout(() => onClose(), 1200);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Erreur");
+    }
+    setSaving(false);
+  };
+
+  if (done && parsed) {
+    return (
+      <div className="quick-overlay" onClick={onClose}>
+        <div className="quick-sheet quick-done" onClick={(e) => e.stopPropagation()}>
+          <span className="quick-check">✓</span>
+          <strong>{parsed.type === "Revenu" ? "+" : "−"}{money(parsed.amount)} F</strong>
+          <small>{parsed.description}</small>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="quick-overlay" onClick={onClose}>
+      <div className="quick-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="quick-header">
+          <strong>Saisie rapide</strong>
+          <button onClick={onClose} className="quick-close">✕</button>
+        </div>
+
+        <div className="quick-input-row">
+          <input
+            ref={inputRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Ex: garba 3500 wave"
+            className="quick-input"
+            onKeyDown={(e) => { if (e.key === "Enter" && parsed) save(); }}
+          />
+          <button className={`quick-mic${listening ? " listening" : ""}`} onClick={startVoice} aria-label="Dicter">
+            {listening ? "●" : "◉"}
+          </button>
+        </div>
+
+        {text.trim() && !parsed?.amount && (
+          <p className="quick-hint">Ajoute un montant. Ex: "garba 3500 wave"</p>
+        )}
+
+        {parsed && parsed.amount > 0 && (
+          <div className="quick-result">
+            <div className="quick-tags">
+              <span className={parsed.type === "Revenu" ? "tag-income" : "tag-expense"}>{parsed.type}</span>
+              <span className="tag-cat">{parsed.category}</span>
+              <span className="tag-account">{parsed.account}</span>
+            </div>
+            <div className="quick-amount">
+              <strong>{parsed.type === "Revenu" ? "+" : "−"}{money(parsed.amount)} F</strong>
+            </div>
+            <button className="quick-save" onClick={save} disabled={saving}>
+              {saving ? "..." : "Enregistrer"} ✓
+            </button>
+          </div>
+        )}
+
+        <div className="quick-examples">
+          {["garba 3500 wave", "taxi 2000 cash", "salaire 320000 orange"].map((ex) => (
+            <button key={ex} onClick={() => setText(ex)}>{ex}</button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1839,9 +1963,11 @@ export default function App() {
   const refreshOpsAndAccounts = async () => { await store.refreshOperations(); await store.refreshAccounts(); };
 
   const handleLogout = () => { store.logout(); setScreen("login"); };
+  const [quickOpen, setQuickOpen] = useState(false);
 
   return (
-    <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout}>
+    <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout} onQuickAdd={() => setQuickOpen(true)}>
+      {quickOpen && <QuickEntry accounts={store.accounts} onSaved={refreshOpsAndAccounts} onClose={() => setQuickOpen(false)} />}
       {screen === "dashboard" && <Dashboard navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} accounts={store.accounts} operations={store.operations} budget={store.budget} totalBalance={store.totalBalance} monthExpenses={store.monthExpenses} userName={userName} />}
       {screen === "ai-entry" && <SmartEntry navigate={navigate} accounts={store.accounts} onSaved={refreshOpsAndAccounts} />}
       {screen === "activity" && <Activity navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} operations={store.operations} monthExpenses={store.monthExpenses} />}
