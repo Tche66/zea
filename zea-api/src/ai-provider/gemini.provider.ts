@@ -5,7 +5,15 @@ import { AIProvider, AIMessage, AIResponse } from './ai-provider.interface';
 export class GeminiProvider implements AIProvider {
   private readonly logger = new Logger(GeminiProvider.name);
   private readonly apiKey = process.env.GEMINI_API_KEY;
-  private readonly model = process.env.GEMINI_MODEL || 'gemini-2.5-flash-preview-05-20';
+  private readonly model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+
+  constructor() {
+    if (this.apiKey) {
+      this.logger.log(`Gemini ready: model=${this.model}`);
+    } else {
+      this.logger.warn('No GEMINI_API_KEY — Coach runs in local mode');
+    }
+  }
 
   get isAvailable(): boolean {
     return !!this.apiKey;

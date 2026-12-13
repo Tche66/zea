@@ -209,7 +209,7 @@ export class CoachService {
     if (this.gemini.isAvailable) {
       responseText = await this.getGeminiChat(content, convo.messages, fullContext);
     } else {
-      responseText = this.generateLocalResponse(content, fullContext);
+      responseText = await this.generateLocalResponse(content, fullContext);
     }
 
     await this.learnFromInteraction(userId, content);
@@ -407,7 +407,6 @@ ${memoryBlock}`;
       this.logger.error('Gemini chat fallback to local', err);
     }
 
-    const summary = await this.engine.summary('');
     return this.generateLocalResponse(question, fullContext);
   }
 
@@ -429,7 +428,72 @@ ${memoryBlock}`;
     return `Ce mois : ${m(summary.totalIncome)} F de revenus, ${m(summary.totalExpenses)} F de dépenses. Solde : ${m(summary.netBalance)} F.`;
   }
 
-  private generateLocalResponse(question: string, context: string): string {
-    return `Voici ta situation résumée. Pour une analyse détaillée et personnalisée, le Coach a besoin de sa connexion au service d'intelligence. En attendant, consulte l'onglet Insights pour tes chiffres en temps réel.`;
+  private async generateLocalResponse(question: string, fullContext: string): Promise<string> {
+    const q = question.toLowerCase().trim();
+
+    const numbers = fullContext.match(/Revenus : ([\d\s]+) F/)?.[1]?.replace(/\s/g, '') ?? '0';
+    const expenses = fullContext.match(/Dépenses : ([\d\s]+) F/)?.[1]?.replace(/\s/g, '') ?? '0';
+    const balance = fullContext.match(/Solde net : (-?[\d\s]+) F/)?.[1]?.replace(/\s/g, '') ?? '0';
+    const savings = fullContext.match(/Taux d'épargne : (\d+)%/)?.[1] ?? '0';
+    const m = (v: string) => new Intl.NumberFormat('fr-FR').format(parseInt(v) || 0);
+
+    if (/^(salut|bonjour|hello|hey|coucou|yo|slt|bjr|bonsoir)/.test(q)) {
+      const h = new Date().getHours();
+      const greeting = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
+      if (parseInt(expenses) > 0 || parseInt(numbers) > 0) {
+        return `${greeting} ! 😊 Content de te voir. Ce mois tu as ${m(numbers)} F de revenus et ${m(expenses)} F de dépenses. Comment je peux t'aider ? Tu veux qu'on regarde ton budget, tes dépenses, ou ton épargne ?`;
+      }
+      return `${greeting} ! 😊 Je suis ton Coach ZEA. Pose-moi une question sur tes finances — dépenses, budget, épargne, objectifs... Je suis là pour t'aider !`;
+    }
+
+    if (/merci|thanks/.test(q)) {
+      return `De rien ! N'hésite pas à revenir quand tu veux. Je suis là pour t'accompagner. 💪`;
+    }
+
+    if (/comment.*(va|ça|ca)|ça va|ca va/.test(q)) {
+      const net = parseInt(balance);
+      if (net > 0) return `Financièrement, ça va plutôt bien ! Tu as un solde positif de ${m(balance)} F ce mois avec ${savings}% d'épargne. Continue comme ça ! Tu veux des conseils pour aller plus loin ?`;
+      if (net < 0) return `Financièrement, c'est un peu serré ce mois — tes dépenses dépassent tes revenus de ${m(String(Math.abs(net)))} F. Mais pas de panique, on peut trouver des solutions ensemble. Qu'est-ce qui te préoccupe le plus ?`;
+      return `Je n'ai pas encore assez de données pour évaluer ta situation. Enregistre quelques opérations et je pourrai te faire un vrai bilan !`;
+    }
+
+    if (/dépens|depens|où.*argent|ou.*argent/.test(q)) {
+      return `Ce mois, tu as dépensé ${m(expenses)} F au total. Regarde l'onglet Insights pour voir la répartition par catégorie. Quel poste de dépense te préoccupe le plus ?`;
+    }
+
+    if (/épargn|epargn|économi|economi|mettre.*côté/.test(q)) {
+      const net = parseInt(balance);
+      if (net > 0) return `Tu as une capacité d'épargne de ${m(balance)} F ce mois (${savings}% de tes revenus). C'est ${parseInt(savings) >= 20 ? 'excellent' : parseInt(savings) >= 10 ? 'correct' : 'un début'}. L'objectif recommandé est 20%. Tu veux créer un objectif d'épargne ?`;
+      return `Ce mois, tes dépenses (${m(expenses)} F) couvrent tout tes revenus (${m(numbers)} F). Pour dégager de l'épargne, identifie 1 ou 2 catégories où réduire. Vérifie tes Insights.`;
+    }
+
+    if (/budget|combien.*reste/.test(q)) {
+      const dailyMatch = fullContext.match(/Budget quotidien restant : ([\d\s]+) F/)?.[1]?.replace(/\s/g, '') ?? '0';
+      if (parseInt(dailyMatch) > 0) return `Il te reste environ ${m(dailyMatch)} F par jour pour le reste du mois. Tu as dépensé ${m(expenses)} F jusqu'ici. Continue à suivre tes dépenses quotidiennement !`;
+      return `Tu as dépensé ${m(expenses)} F ce mois sur ${m(numbers)} F de revenus. Crée un budget dans l'appli pour que je puisse suivre tes limites en temps réel !`;
+    }
+
+    if (/objectif|goal|projet/.test(q)) {
+      const goalsMatch = fullContext.match(/\[OBJECTIFS\]\n([\s\S]*?)\n\n/)?.[1] ?? '';
+      if (goalsMatch.includes('Aucun')) return `Tu n'as pas encore d'objectif. C'est le moment d'en créer un ! Que veux-tu atteindre ? Un fonds d'urgence, un achat, un voyage ?`;
+      return `Voici tes objectifs en cours :\n${goalsMatch}\n\nTu veux que je t'aide à accélérer l'un d'entre eux ?`;
+    }
+
+    if (/dette|prêt|pret|rembours/.test(q)) {
+      const debtsMatch = fullContext.match(/\[DETTES & PRÊTS\]\n([\s\S]*?)\n\n/)?.[1] ?? '';
+      if (debtsMatch.includes('Aucune')) return `Pas de dette enregistrée, bonne nouvelle ! Si tu as des prêts en cours, enregistre-les pour que je puisse suivre les échéances.`;
+      return `Tes engagements en cours :\n${debtsMatch}\n\nTu veux qu'on regarde comment prioriser les remboursements ?`;
+    }
+
+    if (/conseil|aide|améliorer|ameliorer|recommand|quoi faire/.test(q)) {
+      const tips: string[] = [];
+      if (parseInt(savings) < 10) tips.push('Vise 20% d\'épargne en réduisant les dépenses non essentielles');
+      if (parseInt(expenses) > parseInt(numbers)) tips.push('Rééquilibre tes comptes — tes dépenses dépassent tes revenus');
+      tips.push('Enregistre chaque dépense pour garder le contrôle');
+      tips.push('Crée un budget mensuel par catégorie');
+      return `Voici mes conseils pour toi :\n\n${tips.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\nQuel point tu veux approfondir ?`;
+    }
+
+    return `Je suis ton Coach ZEA. Ce mois : ${m(numbers)} F de revenus, ${m(expenses)} F de dépenses, solde ${m(balance)} F.\n\nDemande-moi ce que tu veux savoir : dépenses, épargne, budget, objectifs, dettes, conseils... Je m'adapte à toi !`;
   }
 }
