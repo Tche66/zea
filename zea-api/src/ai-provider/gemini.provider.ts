@@ -5,7 +5,7 @@ import { AIProvider, AIMessage, AIResponse } from './ai-provider.interface';
 export class GeminiProvider implements AIProvider {
   private readonly logger = new Logger(GeminiProvider.name);
   private readonly apiKey = process.env.GEMINI_API_KEY;
-  private readonly model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  private readonly model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
   constructor() {
     if (this.apiKey) {
