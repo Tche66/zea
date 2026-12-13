@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -35,6 +35,9 @@ export class GoalsService {
   }
 
   async contribute(userId: string, goalId: string, amount: number) {
+    if (amount <= 0) throw new BadRequestException('Le montant doit être positif');
+    await this.verifyOwnership(userId, goalId);
+
     const [contribution] = await this.prisma.$transaction([
       this.prisma.goalContribution.create({
         data: { goalId, amount },
@@ -47,7 +50,14 @@ export class GoalsService {
     return contribution;
   }
 
-  delete(userId: string, id: string) {
+  async delete(userId: string, id: string) {
+    await this.verifyOwnership(userId, id);
     return this.prisma.goal.delete({ where: { id } });
+  }
+
+  private async verifyOwnership(userId: string, goalId: string) {
+    const goal = await this.prisma.goal.findUnique({ where: { id: goalId } });
+    if (!goal) throw new NotFoundException('Objectif introuvable');
+    if (goal.userId !== userId) throw new ForbiddenException('Accès refusé');
   }
 }

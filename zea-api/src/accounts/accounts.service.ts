@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateAccountDto, UpdateAccountDto } from './accounts.dto';
 
@@ -23,14 +23,20 @@ export class AccountsService {
     });
   }
 
-  update(userId: string, id: string, dto: UpdateAccountDto) {
+  async update(userId: string, id: string, dto: UpdateAccountDto) {
+    await this.verifyOwnership(userId, id);
     return this.prisma.account.update({
       where: { id },
       data: dto,
     });
   }
 
-  delete(userId: string, id: string) {
+  async delete(userId: string, id: string) {
+    await this.verifyOwnership(userId, id);
+    const hasOperations = await this.prisma.operation.count({ where: { accountId: id }, take: 1 });
+    if (hasOperations > 0) {
+      throw new ForbiddenException('Impossible de supprimer un compte avec des opérations. Archivez-le à la place.');
+    }
     return this.prisma.account.delete({ where: { id } });
   }
 
@@ -40,5 +46,11 @@ export class AccountsService {
       _sum: { balance: true },
     });
     return result._sum.balance ?? 0;
+  }
+
+  private async verifyOwnership(userId: string, accountId: string) {
+    const account = await this.prisma.account.findUnique({ where: { id: accountId } });
+    if (!account) throw new NotFoundException('Compte introuvable');
+    if (account.userId !== userId) throw new ForbiddenException('Accès refusé');
   }
 }

@@ -122,6 +122,38 @@ export const notificationsApi = {
   unreadCount: () => api.get<number>("/notifications/unread-count"),
 };
 
+// ── Financial Engine ──
+export const financialApi = {
+  summary: (month?: number, year?: number) => {
+    const params = new URLSearchParams();
+    if (month) params.set("month", String(month));
+    if (year) params.set("year", String(year));
+    const qs = params.toString();
+    return api.get<FinancialSummary>(`/financial/summary${qs ? `?${qs}` : ""}`);
+  },
+  cashFlow: (month?: number, year?: number) => {
+    const params = new URLSearchParams();
+    if (month) params.set("month", String(month));
+    if (year) params.set("year", String(year));
+    const qs = params.toString();
+    return api.get<CashFlow>(`/financial/cash-flow${qs ? `?${qs}` : ""}`);
+  },
+  accountsBalances: (month?: number, year?: number) => {
+    const params = new URLSearchParams();
+    if (month) params.set("month", String(month));
+    if (year) params.set("year", String(year));
+    const qs = params.toString();
+    return api.get<AccountBalanceDetail[]>(`/financial/accounts-balances${qs ? `?${qs}` : ""}`);
+  },
+  comparison: (month?: number, year?: number) => {
+    const params = new URLSearchParams();
+    if (month) params.set("month", String(month));
+    if (year) params.set("year", String(year));
+    const qs = params.toString();
+    return api.get<MonthComparison>(`/financial/comparison${qs ? `?${qs}` : ""}`);
+  },
+};
+
 // ── Types ──
 export type User = {
   id: string;
@@ -247,4 +279,52 @@ export type Notification = {
   body: string;
   read: boolean;
   date: string;
+};
+
+export type FinancialSummary = {
+  period: { month: number; year: number };
+  totalIncome: number;
+  totalExpenses: number;
+  netBalance: number;
+  savingsRate: number;
+  accountsBalance: number;
+  accountsCount: number;
+  dailyBudget: number;
+};
+
+export type CategoryBreakdown = {
+  categoryId: string | null;
+  categoryName: string;
+  categoryIcon: string;
+  total: number;
+  percent: number;
+  count: number;
+};
+
+export type CashFlow = {
+  period: { month: number; year: number };
+  income: number;
+  expenses: number;
+  transfers: number;
+  net: number;
+  byCategory: CategoryBreakdown[];
+};
+
+export type AccountBalanceDetail = {
+  id: string;
+  name: string;
+  type: string;
+  operator: string | null;
+  balance: number;
+  monthIncome: number;
+  monthExpenses: number;
+  monthNet: number;
+};
+
+export type MonthComparison = {
+  current: { income: number; expenses: number; net: number };
+  previous: { income: number; expenses: number; net: number };
+  incomeChange: number;
+  expensesChange: number;
+  netChange: number;
 };

@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOperationDto } from './operations.dto';
 
@@ -26,28 +26,32 @@ export class OperationsService {
   }
 
   async create(userId: string, dto: CreateOperationDto) {
+    await this.verifyAccountOwnership(userId, dto.accountId);
+
     if (dto.type === 'transfer') {
       return this.createTransfer(userId, dto);
     }
 
-    const operation = await this.prisma.operation.create({
-      data: {
-        userId,
-        accountId: dto.accountId,
-        categoryId: dto.categoryId,
-        type: dto.type,
-        amount: dto.amount,
-        description: dto.description,
-        nature: dto.nature ?? 'personal',
-        date: dto.date ? new Date(dto.date) : new Date(),
-      },
-    });
-
     const balanceChange = dto.type === 'income' ? dto.amount : -dto.amount;
-    await this.prisma.account.update({
-      where: { id: dto.accountId },
-      data: { balance: { increment: balanceChange } },
-    });
+
+    const [operation] = await this.prisma.$transaction([
+      this.prisma.operation.create({
+        data: {
+          userId,
+          accountId: dto.accountId,
+          categoryId: dto.categoryId,
+          type: dto.type,
+          amount: dto.amount,
+          description: dto.description,
+          nature: dto.nature ?? 'personal',
+          date: dto.date ? new Date(dto.date) : new Date(),
+        },
+      }),
+      this.prisma.account.update({
+        where: { id: dto.accountId },
+        data: { balance: { increment: balanceChange } },
+      }),
+    ]);
 
     return operation;
   }
@@ -56,6 +60,10 @@ export class OperationsService {
     if (!dto.transferToAccountId) {
       throw new BadRequestException('transferToAccountId requis pour un transfert');
     }
+    if (dto.accountId === dto.transferToAccountId) {
+      throw new BadRequestException('Le compte source et destination doivent être différents');
+    }
+    await this.verifyAccountOwnership(userId, dto.transferToAccountId);
 
     const [operation] = await this.prisma.$transaction([
       this.prisma.operation.create({
@@ -106,19 +114,27 @@ export class OperationsService {
     const start = new Date(year, month - 1, 1);
     const end = new Date(year, month, 1);
 
-    const expenses = await this.prisma.operation.aggregate({
-      where: { userId, type: 'expense', date: { gte: start, lt: end } },
-      _sum: { amount: true },
-    });
-
-    const income = await this.prisma.operation.aggregate({
-      where: { userId, type: 'income', date: { gte: start, lt: end } },
-      _sum: { amount: true },
-    });
+    const [expenses, income] = await Promise.all([
+      this.prisma.operation.aggregate({
+        where: { userId, type: 'expense', date: { gte: start, lt: end } },
+        _sum: { amount: true },
+      }),
+      this.prisma.operation.aggregate({
+        where: { userId, type: 'income', date: { gte: start, lt: end } },
+        _sum: { amount: true },
+      }),
+    ]);
 
     return {
       totalExpenses: expenses._sum.amount ?? 0,
       totalIncome: income._sum.amount ?? 0,
     };
+  }
+
+  private async verifyAccountOwnership(userId: string, accountId: string) {
+    const account = await this.prisma.account.findUnique({ where: { id: accountId } });
+    if (!account || account.userId !== userId) {
+      throw new ForbiddenException('Compte non autorisé');
+    }
   }
 }

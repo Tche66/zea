@@ -1,8 +1,9 @@
-import { useState, useRef, type ReactNode } from "react";
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useStore } from "./lib/store";
 import {
-  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi,
+  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi,
   type Account, type Operation, type Goal, type Debt, type BudgetDetail, type Notification,
+  type FinancialSummary, type CashFlow, type MonthComparison,
 } from "./lib/api";
 
 type Screen =
@@ -26,7 +27,9 @@ type Screen =
   | "budget"
   | "operation-form"
   | "operation-detail"
-  | "account-detail";
+  | "account-detail"
+  | "account-form"
+  | "statistics";
 
 const money = (value: number) =>
   new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
@@ -136,25 +139,13 @@ function Icon({
   );
 }
 
-const screens: { id: Screen; label: string }[] = [
-  { id: "dashboard", label: "Dashboard" },
-  { id: "ai-entry", label: "Saisie avec l'IA" },
-  { id: "activity", label: "Activité" },
-  { id: "accounts", label: "Mes comptes" },
-  { id: "transfer", label: "Transfert" },
-  { id: "notifications", label: "Notifications" },
-  { id: "profile", label: "Profil & confidentialité" },
-  { id: "offline", label: "Mode hors connexion" },
-  { id: "goals", label: "Objectifs" },
-  { id: "goal-detail", label: "Détail objectif" },
-  { id: "goal-form", label: "Créer un objectif" },
-  { id: "debts", label: "Dettes & prêts" },
-  { id: "debt-form", label: "Nouvelle dette / prêt" },
-  { id: "budget", label: "Budget du mois" },
-  { id: "operation-form", label: "Nouvelle opération" },
-  { id: "operation-detail", label: "Détail opération" },
-  { id: "account-detail", label: "Détail compte" },
-  { id: "coach", label: "Coach ZEA" },
+const profileMenuItems: { id: Screen; label: string; icon: string }[] = [
+  { id: "profile", label: "Mon profil", icon: "◉" },
+  { id: "accounts", label: "Mes comptes", icon: "◎" },
+  { id: "goals", label: "Objectifs", icon: "↗" },
+  { id: "debts", label: "Dettes & prêts", icon: "↔" },
+  { id: "budget", label: "Budget", icon: "▦" },
+  { id: "offline", label: "Mode hors ligne", icon: "↻" },
 ];
 
 function Header({
@@ -162,11 +153,15 @@ function Header({
   setMenuOpen,
   navigate,
   userInitial,
+  userName,
+  onLogout,
 }: {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
   navigate: (screen: Screen) => void;
   userInitial: string;
+  userName: string;
+  onLogout: () => void;
 }) {
   return (
     <header className="topbar">
@@ -182,7 +177,7 @@ function Header({
         <button
           className="avatar"
           onClick={() => setMenuOpen(!menuOpen)}
-          aria-label="Ouvrir le menu des écrans"
+          aria-label="Ouvrir le menu"
           aria-expanded={menuOpen}
         >
           {userInitial}
@@ -190,18 +185,35 @@ function Header({
       </div>
       {menuOpen && (
         <div className="screen-menu">
-          <p>Écrans du prototype</p>
-          {screens.map((item) => (
+          <div className="menu-header">
+            <span className="menu-avatar">{userInitial}</span>
+            <strong>{userName}</strong>
+          </div>
+          <div className="menu-nav">
+            {profileMenuItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => {
+                  navigate(item.id);
+                  setMenuOpen(false);
+                }}
+              >
+                <span className="menu-icon">{item.icon}</span>
+                {item.label}
+              </button>
+            ))}
+            <div className="menu-divider" />
             <button
-              key={item.id}
+              className="menu-logout"
               onClick={() => {
-                navigate(item.id);
                 setMenuOpen(false);
+                onLogout();
               }}
             >
-              {item.label}
+              <span className="menu-icon">✕</span>
+              Déconnexion
             </button>
-          ))}
+          </div>
         </div>
       )}
     </header>
@@ -218,7 +230,7 @@ function BottomNav({
   const items = [
     { id: "home", label: "Accueil", icon: "home", screen: "dashboard" },
     { id: "activity", label: "Activité", icon: "activity", screen: "activity" },
-    { id: "insights", label: "Insights", icon: "insights", screen: "budget" },
+    { id: "insights", label: "Insights", icon: "insights", screen: "statistics" },
     { id: "coach", label: "Coach", icon: "coach", screen: "coach" },
   ] as const;
   return (
@@ -245,6 +257,8 @@ function Layout({
   menuOpen,
   setMenuOpen,
   userInitial,
+  userName,
+  onLogout,
 }: {
   children: ReactNode;
   active?: "home" | "activity" | "insights" | "coach";
@@ -252,10 +266,12 @@ function Layout({
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
   userInitial: string;
+  userName: string;
+  onLogout: () => void;
 }) {
   return (
     <div className="phone-shell">
-      <Header menuOpen={menuOpen} setMenuOpen={setMenuOpen} navigate={navigate} userInitial={userInitial} />
+      <Header menuOpen={menuOpen} setMenuOpen={setMenuOpen} navigate={navigate} userInitial={userInitial} userName={userName} onLogout={onLogout} />
       <main>{children}</main>
       <BottomNav active={active} navigate={navigate} />
     </div>
@@ -653,7 +669,7 @@ function AccountsScreen({
     <>
       <PageTitle title="Mes comptes" subtitle="Une vue simple de toutes tes poches." />
       <div className="accounts-total"><span>Total déclaré</span><strong>{money(totalBalance)} F</strong><small>Mis à jour aujourd'hui</small></div>
-      <div className="inline-actions"><button onClick={() => navigate("transfer")}>↗ Transférer</button><button onClick={() => navigate("account-detail")}>＋ Ajouter</button></div>
+      <div className="inline-actions"><button onClick={() => navigate("transfer")}>↗ Transférer</button><button onClick={() => navigate("account-form")}>＋ Ajouter un compte</button></div>
       <h2 className="section-heading">Tes poches</h2>
       <div className="account-list">
         {accounts.map((acc) => (
@@ -1086,6 +1102,65 @@ function AccountDetailScreen({ navigate, selectOperation, account, operations }:
   );
 }
 
+// ── Account Form ──
+
+function AccountFormScreen({ navigate, onDone }: { navigate: (screen: Screen) => void; onDone: () => void }) {
+  const [type, setType] = useState("mobile_money");
+  const nameRef = useRef<HTMLInputElement>(null);
+  const operatorRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const balanceRef = useRef<HTMLInputElement>(null);
+
+  const operators = ["Wave", "Orange Money", "Moov Money", "MTN MoMo"];
+  const [operator, setOperator] = useState(operators[0]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = type === "mobile_money" ? operator : (nameRef.current?.value ?? "");
+    const rawBalance = balanceRef.current?.value.replace(/\D/g, "") ?? "0";
+    const balance = parseInt(rawBalance) || 0;
+    if (!name) { alert("Nom du compte requis"); return; }
+    try {
+      await accountsApi.create({
+        name,
+        type,
+        operator: type === "mobile_money" ? operator : undefined,
+        phoneNumber: phoneRef.current?.value || undefined,
+        balance,
+      });
+      onDone();
+      navigate("accounts");
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Erreur lors de la création");
+    }
+  };
+
+  return (
+    <>
+      <PageTitle title="Ajouter un compte" subtitle="Déclare une nouvelle poche pour suivre ton argent." />
+      <form onSubmit={submit} className="form-stack">
+        <div className="field"><span>TYPE DE COMPTE</span>
+          <div className="choice-row">
+            <button type="button" className={type === "mobile_money" ? "selected" : ""} onClick={() => setType("mobile_money")}>Mobile Money</button>
+            <button type="button" className={type === "bank" ? "selected" : ""} onClick={() => setType("bank")}>Banque</button>
+            <button type="button" className={type === "cash" ? "selected" : ""} onClick={() => setType("cash")}>Espèces</button>
+          </div>
+        </div>
+        {type === "mobile_money" && (
+          <Selector label="OPÉRATEUR" items={operators} selected={operator} setSelected={setOperator} />
+        )}
+        {type !== "mobile_money" && (
+          <Field label="NOM DU COMPTE" defaultValue="" inputRef={nameRef} />
+        )}
+        <Field label="NUMÉRO ASSOCIÉ (FACULTATIF)" defaultValue="" inputRef={phoneRef} />
+        <label className="amount-field"><span>SOLDE ACTUEL DÉCLARÉ</span><input ref={balanceRef} defaultValue="0" placeholder="0" /></label>
+        <Banner><span>ZEA ne se connecte pas à tes comptes. Tu déclares ton solde toi-même.</span></Banner>
+        <Button type="submit">Créer le compte <Icon name="arrow" /></Button>
+      </form>
+    </>
+  );
+}
+
 // ── Operation Detail ──
 
 function OperationDetailScreen({ navigate, operation }: { navigate: (screen: Screen) => void; operation: Operation | undefined }) {
@@ -1190,6 +1265,134 @@ function OperationFormScreen({ navigate, accounts, onDone }: { navigate: (screen
   );
 }
 
+// ── Statistics ──
+
+function StatisticsScreen({ navigate }: { navigate: (screen: Screen) => void }) {
+  const [summary, setSummary] = useState<FinancialSummary | null>(null);
+  const [cashFlow, setCashFlow] = useState<CashFlow | null>(null);
+  const [comparison, setComparison] = useState<MonthComparison | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [s, cf, cmp] = await Promise.all([
+      financialApi.summary().catch(() => null),
+      financialApi.cashFlow().catch(() => null),
+      financialApi.comparison().catch(() => null),
+    ]);
+    setSummary(s);
+    setCashFlow(cf);
+    setComparison(cmp);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (loading) {
+    return (
+      <>
+        <PageTitle title="Insights" subtitle="Analyse complète de tes finances." />
+        <div style={{ padding: "60px 0", textAlign: "center", color: "var(--muted)" }}>Chargement...</div>
+      </>
+    );
+  }
+
+  const monthLabel = summary
+    ? new Date(summary.period.year, summary.period.month - 1).toLocaleString("fr-FR", { month: "long", year: "numeric" })
+    : "";
+
+  const signedChange = (val: number) => (val > 0 ? `+${val}` : `${val}`);
+  const changeColor = (val: number, invert = false) => {
+    const positive = invert ? val < 0 : val > 0;
+    return positive ? "var(--green)" : val === 0 ? "var(--muted)" : "var(--coral)";
+  };
+
+  const maxCat = cashFlow?.byCategory[0]?.total ?? 1;
+
+  return (
+    <>
+      <PageTitle title="Insights" subtitle="Analyse complète de tes finances." />
+
+      {summary && (
+        <div className="stats-hero">
+          <small>{monthLabel.toUpperCase()}</small>
+          <div className="stats-hero-row">
+            <div><span>Revenus</span><strong className="green">+{money(summary.totalIncome)} F</strong></div>
+            <div><span>Dépenses</span><strong className="coral-text">−{money(summary.totalExpenses)} F</strong></div>
+          </div>
+          <div className="stats-net">
+            <span>Solde net</span>
+            <strong style={{ color: summary.netBalance >= 0 ? "var(--lime)" : "var(--coral)" }}>
+              {summary.netBalance >= 0 ? "+" : ""}{money(summary.netBalance)} F
+            </strong>
+          </div>
+          {summary.savingsRate > 0 && (
+            <div className="stats-badge">✦ {summary.savingsRate} % d'épargne ce mois</div>
+          )}
+        </div>
+      )}
+
+      {summary && summary.dailyBudget > 0 && (
+        <button className="smart-insight" onClick={() => navigate("budget")}>
+          <span className="insight-icon">✦</span>
+          <span><small>BUDGET QUOTIDIEN</small><strong>{money(summary.dailyBudget)} F / jour</strong><em>pour rester dans ton budget</em></span>
+          <b>→</b>
+        </button>
+      )}
+
+      {comparison && (
+        <>
+          <h3 className="eyebrow">COMPARAISON MOIS PRÉCÉDENT</h3>
+          <div className="stats-comparison">
+            <div>
+              <span>Revenus</span>
+              <strong style={{ color: changeColor(comparison.incomeChange) }}>{signedChange(comparison.incomeChange)} %</strong>
+              <small>{money(comparison.previous.income)} F → {money(comparison.current.income)} F</small>
+            </div>
+            <div>
+              <span>Dépenses</span>
+              <strong style={{ color: changeColor(comparison.expensesChange, true) }}>{signedChange(comparison.expensesChange)} %</strong>
+              <small>{money(comparison.previous.expenses)} F → {money(comparison.current.expenses)} F</small>
+            </div>
+            <div>
+              <span>Solde net</span>
+              <strong style={{ color: changeColor(comparison.netChange) }}>{signedChange(comparison.netChange)} %</strong>
+              <small>{money(comparison.previous.net)} F → {money(comparison.current.net)} F</small>
+            </div>
+          </div>
+        </>
+      )}
+
+      {cashFlow && cashFlow.byCategory.length > 0 && (
+        <>
+          <h3 className="eyebrow">DÉPENSES PAR CATÉGORIE</h3>
+          <div className="stats-categories">
+            {cashFlow.byCategory.map((cat) => (
+              <div className="stats-cat-row" key={cat.categoryId ?? "none"}>
+                <span className="stats-cat-icon">{cat.categoryIcon}</span>
+                <div className="stats-cat-info">
+                  <div><strong>{cat.categoryName}</strong><span>{cat.percent} %</span></div>
+                  <div className="stats-cat-bar"><span style={{ width: `${Math.round((cat.total / maxCat) * 100)}%` }} /></div>
+                </div>
+                <b>{money(cat.total)} F</b>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="stats-links">
+        <button onClick={() => navigate("budget")}>📊 Budget du mois</button>
+        <button onClick={() => navigate("activity")}>📋 Toutes les opérations</button>
+        <button onClick={() => navigate("goals")}>🎯 Mes objectifs</button>
+        <button onClick={() => navigate("debts")}>📝 Dettes & prêts</button>
+      </div>
+
+      <Banner><strong>Tous les chiffres sont calculés à partir de tes saisies.</strong><span>ZEA ne se connecte à aucun service bancaire.</span></Banner>
+    </>
+  );
+}
+
 // ── Main App ──
 
 export default function App() {
@@ -1221,7 +1424,7 @@ export default function App() {
   const userInitial = store.user?.displayName?.charAt(0).toUpperCase() ?? "?";
   const userName = store.user?.displayName ?? "Utilisateur";
   const userEmail = store.user?.email ?? "";
-  const active = screen === "coach" ? "coach" : screen === "budget" ? "insights" : screen === "activity" || screen === "operation-detail" || screen === "operation-form" ? "activity" : "home";
+  const active = screen === "coach" ? "coach" : screen === "budget" || screen === "statistics" ? "insights" : screen === "activity" || screen === "operation-detail" || screen === "operation-form" ? "activity" : "home";
 
   const selectedAccount = store.accounts.find((a) => a.id === selectedAccountId);
   const selectedOperation = store.operations.find((o) => o.id === selectedOperationId);
@@ -1230,15 +1433,17 @@ export default function App() {
 
   const refreshOpsAndAccounts = async () => { await store.refreshOperations(); await store.refreshAccounts(); };
 
+  const handleLogout = () => { store.logout(); setScreen("login"); };
+
   return (
-    <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial}>
+    <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout}>
       {screen === "dashboard" && <Dashboard navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} accounts={store.accounts} operations={store.operations} budget={store.budget} totalBalance={store.totalBalance} monthExpenses={store.monthExpenses} userName={userName} />}
       {screen === "ai-entry" && <AiEntry navigate={navigate} accounts={store.accounts} onSaved={refreshOpsAndAccounts} />}
       {screen === "activity" && <Activity navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} operations={store.operations} monthExpenses={store.monthExpenses} />}
       {screen === "accounts" && <AccountsScreen navigate={navigate} selectAccount={(id) => setSelectedAccountId(id)} accounts={store.accounts} totalBalance={store.totalBalance} />}
       {screen === "transfer" && <Transfer navigate={navigate} accounts={store.accounts} onDone={refreshOpsAndAccounts} />}
       {screen === "notifications" && <NotificationsScreen navigate={navigate} notifications={store.notifications} onRefresh={store.refreshNotifications} />}
-      {screen === "profile" && <Profile navigate={navigate} userName={userName} userEmail={userEmail} onLogout={() => { store.logout(); setScreen("login"); }} />}
+      {screen === "profile" && <Profile navigate={navigate} userName={userName} userEmail={userEmail} onLogout={handleLogout} />}
       {screen === "offline" && <Offline navigate={navigate} />}
       {screen === "goals" && <GoalsScreen navigate={navigate} selectGoal={(id) => setSelectedGoalId(id)} goals={store.goals} />}
       {screen === "goal-detail" && <GoalDetailScreen navigate={navigate} goal={selectedGoal} onRefresh={store.refreshGoals} />}
@@ -1251,6 +1456,8 @@ export default function App() {
       {screen === "operation-form" && <OperationFormScreen navigate={navigate} accounts={store.accounts} onDone={refreshOpsAndAccounts} />}
       {screen === "operation-detail" && <OperationDetailScreen navigate={navigate} operation={selectedOperation} />}
       {screen === "account-detail" && <AccountDetailScreen navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} account={selectedAccount} operations={store.operations} />}
+      {screen === "account-form" && <AccountFormScreen navigate={navigate} onDone={store.refreshAccounts} />}
+      {screen === "statistics" && <StatisticsScreen navigate={navigate} />}
     </Layout>
   );
 }
