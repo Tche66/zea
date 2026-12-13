@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { OperationsService } from './operations.service';
 import { CreateOperationDto } from './operations.dto';
@@ -40,6 +40,15 @@ export class OperationsController {
   @Post()
   create(@CurrentUser() u: { userId: string }, @Body() dto: CreateOperationDto) {
     return this.svc.create(u.userId, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() u: { userId: string },
+    @Param('id') id: string,
+    @Body() body: { amount?: number; description?: string; categoryId?: string; nature?: string; date?: string },
+  ) {
+    return this.svc.update(u.userId, id, body);
   }
 
   @Delete(':id')

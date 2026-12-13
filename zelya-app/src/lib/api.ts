@@ -78,6 +78,8 @@ export const operationsApi = {
   },
   get: (id: string) => api.get<Operation>(`/operations/${id}`),
   create: (data: CreateOperation) => api.post<Operation>("/operations", data),
+  update: (id: string, data: { amount?: number; description?: string; categoryId?: string; nature?: string; date?: string }) =>
+    api.patch<Operation>(`/operations/${id}`, data),
   delete: (id: string) => api.delete(`/operations/${id}`),
   summary: (month?: number, year?: number) => {
     const params = new URLSearchParams();

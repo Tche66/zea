@@ -1,10 +1,14 @@
 import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateOperationDto } from './operations.dto';
 
 @Injectable()
 export class OperationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notifications: NotificationsService,
+  ) {}
 
   findAll(userId: string, filters?: { type?: string; search?: string }) {
     return this.prisma.operation.findMany({
@@ -53,6 +57,7 @@ export class OperationsService {
       }),
     ]);
 
+    this.notifications.runAllChecks(userId).catch(() => {});
     return operation;
   }
 
@@ -107,7 +112,42 @@ export class OperationsService {
       ]);
     }
 
+    this.notifications.runAllChecks(userId).catch(() => {});
     return { deleted: true };
+  }
+
+  async update(userId: string, id: string, dto: { amount?: number; description?: string; categoryId?: string; nature?: string; date?: string }) {
+    const existing = await this.prisma.operation.findFirstOrThrow({ where: { id, userId } });
+    if (existing.type === 'transfer') {
+      throw new BadRequestException('Les transferts ne peuvent pas être modifiés. Supprimez et recréez.');
+    }
+
+    const newAmount = dto.amount ?? existing.amount;
+    const oldImpact = existing.type === 'income' ? existing.amount : -existing.amount;
+    const newImpact = existing.type === 'income' ? newAmount : -newAmount;
+    const balanceDelta = newImpact - oldImpact;
+
+    const [operation] = await this.prisma.$transaction([
+      this.prisma.operation.update({
+        where: { id },
+        data: {
+          ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
+          ...(dto.description !== undefined ? { description: dto.description } : {}),
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
+          ...(dto.nature !== undefined ? { nature: dto.nature } : {}),
+          ...(dto.date !== undefined ? { date: new Date(dto.date) } : {}),
+        },
+      }),
+      ...(balanceDelta !== 0
+        ? [this.prisma.account.update({
+            where: { id: existing.accountId },
+            data: { balance: { increment: balanceDelta } },
+          })]
+        : []),
+    ]);
+
+    this.notifications.runAllChecks(userId).catch(() => {});
+    return operation;
   }
 
   async monthSummary(userId: string, month: number, year: number) {
