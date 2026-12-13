@@ -8,6 +8,7 @@ import { GoalsModule } from './goals/goals.module';
 import { DebtsModule } from './debts/debts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { FinancialEngineModule } from './financial-engine/financial-engine.module';
+import { CategoriesModule } from './categories/categories.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { FinancialEngineModule } from './financial-engine/financial-engine.modul
     DebtsModule,
     NotificationsModule,
     FinancialEngineModule,
+    CategoriesModule,
   ],
 })
 export class AppModule {}

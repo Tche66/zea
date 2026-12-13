@@ -122,6 +122,14 @@ export const notificationsApi = {
   unreadCount: () => api.get<number>("/notifications/unread-count"),
 };
 
+// ── Categories ──
+export const categoriesApi = {
+  list: () => api.get<Category[]>("/categories"),
+  create: (data: { name: string; icon?: string; type: string }) => api.post<Category>("/categories", data),
+  update: (id: string, data: { name?: string; icon?: string }) => api.patch<Category>(`/categories/${id}`, data),
+  delete: (id: string) => api.delete(`/categories/${id}`),
+};
+
 // ── Financial Engine ──
 export const financialApi = {
   summary: (month?: number, year?: number) => {

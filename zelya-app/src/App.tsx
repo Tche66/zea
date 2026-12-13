@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useStore } from "./lib/store";
 import {
-  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi,
-  type Account, type Operation, type Goal, type Debt, type BudgetDetail, type Notification,
+  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi, categoriesApi,
+  type Account, type Operation, type Goal, type Debt, type BudgetDetail, type Notification, type Category,
   type FinancialSummary, type CashFlow, type MonthComparison,
 } from "./lib/api";
 
@@ -29,7 +29,8 @@ type Screen =
   | "operation-detail"
   | "account-detail"
   | "account-form"
-  | "statistics";
+  | "statistics"
+  | "settings";
 
 const money = (value: number) =>
   new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
@@ -777,18 +778,23 @@ function Profile({ navigate, userName, userEmail, onLogout }: { navigate: (scree
   return (
     <>
       <PageTitle title="Ton espace" subtitle="Personnalise ZEA à ta manière." />
-      <div className="profile-card"><span>{userName.charAt(0).toUpperCase()}</span><div><strong>{userName}</strong><small>{userEmail} · Côte d'Ivoire</small></div><button onClick={onLogout}>Déconnexion</button></div>
+      <div className="profile-card"><span>{userName.charAt(0).toUpperCase()}</span><div><strong>{userName}</strong><small>{userEmail} · Côte d'Ivoire · XOF</small></div><button onClick={onLogout}>Déconnexion</button></div>
       <h3 className="eyebrow">CONFIDENTIALITÉ & SÉCURITÉ</h3>
       <div className="settings-card">
         <label><span><strong>Masquer les montants</strong><small>Protège tes chiffres en public</small></span><input type="checkbox" checked={privateMode} onChange={() => setPrivateMode(!privateMode)} /></label>
         <label><span><strong>Accès biométrique</strong><small>Empreinte ou reconnaissance faciale</small></span><input type="checkbox" checked={biometric} onChange={() => setBiometric(!biometric)} /></label>
         <button onClick={() => navigate("offline")}><span><strong>Mode hors connexion</strong><small>Voir les opérations en attente</small></span><b>→</b></button>
       </div>
+      <h3 className="eyebrow">GESTION</h3>
+      <div className="settings-card">
+        <button onClick={() => navigate("settings")}><span><strong>Catégories</strong><small>Ajouter, modifier ou supprimer des catégories</small></span><b>→</b></button>
+        <button onClick={() => navigate("accounts")}><span><strong>Mes comptes</strong><small>Gérer tes poches d'argent</small></span><b>→</b></button>
+        <button onClick={() => navigate("goals")}><span><strong>Objectifs</strong><small>Suivre ta progression d'épargne</small></span><b>→</b></button>
+      </div>
       <h3 className="eyebrow">MES DONNÉES</h3>
       <div className="settings-card">
         <button><span><strong>Exporter mes données</strong><small>Format CSV ou JSON</small></span><b>→</b></button>
-        <button onClick={() => navigate("accounts")}><span><strong>Gérer mes comptes</strong></span><b>→</b></button>
-        <button onClick={() => navigate("goals")}><span><strong>Objectifs et catégories</strong></span><b>→</b></button>
+        <button className="settings-danger"><span><strong>Supprimer mon compte</strong><small>Toutes tes données seront effacées</small></span><b>→</b></button>
       </div>
       <Banner><strong>ZEA ne détient aucun fonds.</strong><span>Tu peux exporter ou supprimer tes données à tout moment.</span></Banner>
     </>
@@ -1265,6 +1271,161 @@ function OperationFormScreen({ navigate, accounts, onDone }: { navigate: (screen
   );
 }
 
+// ── Settings (Categories CRUD) ──
+
+function SettingsScreen({ navigate }: { navigate: (screen: Screen) => void }) {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newIcon, setNewIcon] = useState("📦");
+  const [newType, setNewType] = useState("expense");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editIcon, setEditIcon] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setCategories(await categoriesApi.list()); } catch { /* empty */ }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleCreate = async () => {
+    if (!newName.trim()) return;
+    try {
+      await categoriesApi.create({ name: newName.trim(), icon: newIcon, type: newType });
+      setNewName("");
+      setNewIcon("📦");
+      setAdding(false);
+      await load();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Erreur");
+    }
+  };
+
+  const handleUpdate = async (id: string) => {
+    if (!editName.trim()) return;
+    try {
+      await categoriesApi.update(id, { name: editName.trim(), icon: editIcon });
+      setEditId(null);
+      await load();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Erreur");
+    }
+  };
+
+  const handleDelete = async (id: string, name: string) => {
+    if (!confirm(`Supprimer la catégorie "${name}" ?`)) return;
+    try {
+      await categoriesApi.delete(id);
+      await load();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Erreur");
+    }
+  };
+
+  const icons = ["🍲", "🚕", "📱", "🏠", "💊", "🎉", "👕", "📚", "💰", "📈", "🎁", "⚡", "📦"];
+  const expenseCats = categories.filter((c) => c.type === "expense");
+  const incomeCats = categories.filter((c) => c.type === "income");
+
+  return (
+    <>
+      <PageTitle title="Catégories" subtitle="Organise tes opérations comme tu veux." />
+
+      {loading ? (
+        <div style={{ padding: "40px 0", textAlign: "center", color: "var(--muted)" }}>Chargement...</div>
+      ) : (
+        <>
+          <div className="settings-add-row">
+            {!adding ? (
+              <Button onClick={() => setAdding(true)}><Icon name="plus" /> Ajouter une catégorie</Button>
+            ) : (
+              <div className="cat-form">
+                <div className="cat-form-icons">
+                  {icons.map((ic) => (
+                    <button key={ic} type="button" className={newIcon === ic ? "selected" : ""} onClick={() => setNewIcon(ic)}>{ic}</button>
+                  ))}
+                </div>
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nom de la catégorie" className="cat-form-input" />
+                <div className="choice-row pill" style={{ marginTop: 12 }}>
+                  <button type="button" className={newType === "expense" ? "selected" : ""} onClick={() => setNewType("expense")}>Dépense</button>
+                  <button type="button" className={newType === "income" ? "selected" : ""} onClick={() => setNewType("income")}>Revenu</button>
+                </div>
+                <div className="cat-form-actions">
+                  <button className="cat-btn-cancel" onClick={() => setAdding(false)}>Annuler</button>
+                  <button className="cat-btn-save" onClick={handleCreate}>Créer</button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {expenseCats.length > 0 && (
+            <>
+              <h3 className="eyebrow">DÉPENSES</h3>
+              <div className="cat-list">
+                {expenseCats.map((cat) => (
+                  <div className="cat-item" key={cat.id}>
+                    {editId === cat.id ? (
+                      <div className="cat-edit-row">
+                        <input value={editIcon} onChange={(e) => setEditIcon(e.target.value)} className="cat-edit-icon" />
+                        <input value={editName} onChange={(e) => setEditName(e.target.value)} className="cat-edit-name" />
+                        <button className="cat-btn-save" onClick={() => handleUpdate(cat.id)}>✓</button>
+                        <button className="cat-btn-cancel" onClick={() => setEditId(null)}>✕</button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="cat-icon">{cat.icon}</span>
+                        <strong>{cat.name}</strong>
+                        <div className="cat-actions">
+                          <button onClick={() => { setEditId(cat.id); setEditName(cat.name); setEditIcon(cat.icon); }}>✎</button>
+                          <button onClick={() => handleDelete(cat.id, cat.name)}>✕</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {incomeCats.length > 0 && (
+            <>
+              <h3 className="eyebrow">REVENUS</h3>
+              <div className="cat-list">
+                {incomeCats.map((cat) => (
+                  <div className="cat-item" key={cat.id}>
+                    {editId === cat.id ? (
+                      <div className="cat-edit-row">
+                        <input value={editIcon} onChange={(e) => setEditIcon(e.target.value)} className="cat-edit-icon" />
+                        <input value={editName} onChange={(e) => setEditName(e.target.value)} className="cat-edit-name" />
+                        <button className="cat-btn-save" onClick={() => handleUpdate(cat.id)}>✓</button>
+                        <button className="cat-btn-cancel" onClick={() => setEditId(null)}>✕</button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="cat-icon">{cat.icon}</span>
+                        <strong>{cat.name}</strong>
+                        <div className="cat-actions">
+                          <button onClick={() => { setEditId(cat.id); setEditName(cat.name); setEditIcon(cat.icon); }}>✎</button>
+                          <button onClick={() => handleDelete(cat.id, cat.name)}>✕</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      <Banner><span>Les catégories organisent tes opérations. Tu peux les personnaliser à tout moment.</span></Banner>
+    </>
+  );
+}
+
 // ── Statistics ──
 
 function StatisticsScreen({ navigate }: { navigate: (screen: Screen) => void }) {
@@ -1458,6 +1619,7 @@ export default function App() {
       {screen === "account-detail" && <AccountDetailScreen navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} account={selectedAccount} operations={store.operations} />}
       {screen === "account-form" && <AccountFormScreen navigate={navigate} onDone={store.refreshAccounts} />}
       {screen === "statistics" && <StatisticsScreen navigate={navigate} />}
+      {screen === "settings" && <SettingsScreen navigate={navigate} />}
     </Layout>
   );
 }
