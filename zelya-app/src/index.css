@@ -706,6 +706,101 @@ button.transaction-card:hover { transform: translateY(-3px); box-shadow: var(--s
 .ai-entry-link { width: 100%; margin: -12px 0 20px; padding: 17px; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 13px; text-align: left; border: 1px solid rgba(118,87,255,.15); border-radius: 20px; background: #f0edff; }
 .ai-entry-link > span:first-child { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; color: white; background: var(--violet); }.ai-entry-link > span:nth-child(2) { display: grid; gap: 3px; }.ai-entry-link strong { font-size: 14px; }.ai-entry-link small { color: var(--muted); font-size: 10px; }.ai-entry-link b { color: var(--violet); }
 
+/* ── Coach ZEA ── */
+.coach-insight-card {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgba(255,255,255,.9);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 14px;
+  align-items: start;
+  transition: transform .2s;
+}
+.coach-insight-card:hover { transform: translateX(3px); }
+.coach-insight-card > span { font-size: 18px; padding-top: 2px; }
+.coach-insight-card strong { font-size: 15px; display: block; margin-bottom: 4px; letter-spacing: -.01em; }
+.coach-insight-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.coach-top-cats {
+  display: grid;
+  gap: 10px;
+}
+.coach-top-cats > div {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgba(255,255,255,.9);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  grid-template-columns: 36px 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+}
+.coach-top-cats span { font-size: 20px; }
+.coach-top-cats strong { font-size: 15px; }
+.coach-top-cats b { font-size: 14px; letter-spacing: -.02em; }
+.coach-top-cats small { color: var(--violet); font-size: 12px; font-weight: 800; }
+.coach-messages {
+  margin-top: 24px;
+  display: grid;
+  gap: 14px;
+}
+.coach-msg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.coach-msg.user { justify-content: flex-end; }
+.coach-msg-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #d6ff79, var(--lime));
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.coach-msg-bubble {
+  max-width: 80%;
+  padding: 16px 20px;
+  border-radius: 20px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.coach-msg.assistant .coach-msg-bubble {
+  background: rgba(255,255,255,.9);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.coach-msg.user .coach-msg-bubble {
+  background: var(--ink);
+  color: white;
+  border-radius: 20px 20px 4px 20px;
+}
+.coach-msg-bubble p { margin: 0; white-space: pre-line; }
+.coach-quick-links {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.coach-quick-links button {
+  padding: 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(255,255,255,.9);
+  box-shadow: var(--shadow-sm);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform .2s, box-shadow .2s;
+}
+.coach-quick-links button:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+
 /* ── Recurring Rules ── */
 .recurring-list { display: grid; gap: 12px; margin-top: 24px; }
 .recurring-item {

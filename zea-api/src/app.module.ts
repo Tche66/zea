@@ -11,6 +11,7 @@ import { FinancialEngineModule } from './financial-engine/financial-engine.modul
 import { CategoriesModule } from './categories/categories.module';
 import { RecurringRulesModule } from './recurring-rules/recurring-rules.module';
 import { ExportModule } from './export/export.module';
+import { CoachModule } from './coach/coach.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ExportModule } from './export/export.module';
     CategoriesModule,
     RecurringRulesModule,
     ExportModule,
+    CoachModule,
   ],
 })
 export class AppModule {}

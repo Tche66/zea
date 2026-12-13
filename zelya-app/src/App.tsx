@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useStore } from "./lib/store";
 import {
-  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi, categoriesApi, recurringApi, exportApi,
+  accountsApi, operationsApi, goalsApi, debtsApi, notificationsApi, financialApi, categoriesApi, recurringApi, exportApi, coachApi,
   type Account, type Operation, type Goal, type Debt, type BudgetDetail, type Notification, type Category, type RecurringRule,
-  type FinancialSummary, type CashFlow, type MonthComparison,
+  type FinancialSummary, type CashFlow, type MonthComparison, type CoachDashboard, type CoachInsightData, type CoachMessageData,
 } from "./lib/api";
 
 type Screen =
@@ -441,7 +441,7 @@ function Dashboard({
         <div className="balance-foot"><span>{accounts.length} comptes suivis</span></div>
       </div>
       <div className="quick-actions">
-        <button className="ai-quick-action" onClick={() => navigate("ai-entry")}><span>✦</span><strong>Assistant IA</strong><small>Dis-le simplement</small></button>
+        <button className="ai-quick-action" onClick={() => navigate("ai-entry")}><span>✦</span><strong>Coach ZEA</strong><small>Saisie intelligente</small></button>
         <button onClick={() => navigate("operation-form")}><span>＋</span><strong>Ajouter</strong><small>Une opération</small></button>
         <button onClick={() => navigate("transfer")}><span>↗</span><strong>Transférer</strong><small>Entre comptes</small></button>
         <button onClick={() => navigate("accounts")}><span>◎</span><strong>Comptes</strong><small>Voir les soldes</small></button>
@@ -475,9 +475,9 @@ function Dashboard({
   );
 }
 
-// ── AI Entry (kept as demo, no API) ──
+// ── Saisie Coach ZEA ──
 
-type AiAnalysis = {
+type CoachAnalysis = {
   type: "Dépense" | "Revenu";
   amount: number;
   category: string;
@@ -487,7 +487,7 @@ type AiAnalysis = {
   note: string;
 };
 
-function analyseExpense(text: string): AiAnalysis {
+function analyseExpense(text: string): CoachAnalysis {
   const normalized = text.toLowerCase().replace(/\s/g, "");
   const amountMatches = normalized.match(/\d+/g) ?? [];
   const amount = Number(amountMatches.join("")) || 0;
@@ -516,13 +516,13 @@ function analyseExpense(text: string): AiAnalysis {
     account,
     description: text.trim() || "Nouvelle opération",
     confidence,
-    note: category === "Autres" ? "Je n'ai pas reconnu la catégorie avec certitude. Tu peux la modifier avant de valider." : "J'ai reconnu les informations principales. Vérifie-les avant l'enregistrement.",
+    note: category === "Autres" ? "Le Coach n'a pas reconnu la catégorie avec certitude. Tu peux la modifier avant de valider." : "Le Coach a reconnu les informations principales. Vérifie-les avant l'enregistrement.",
   };
 }
 
-function AiEntry({ navigate, accounts, onSaved }: { navigate: (screen: Screen) => void; accounts: Account[]; onSaved: () => void }) {
-  const [text, setText] = useState("J'ai payé 3 500 F de garba avec Wave");
-  const [analysis, setAnalysis] = useState<AiAnalysis | null>(null);
+function SmartEntry({ navigate, accounts, onSaved }: { navigate: (screen: Screen) => void; accounts: Account[]; onSaved: () => void }) {
+  const [text, setText] = useState("");
+  const [analysis, setAnalysis] = useState<CoachAnalysis | null>(null);
   const [saved, setSaved] = useState(false);
   const examples = [
     "J'ai payé 3 500 F de garba avec Wave",
@@ -559,7 +559,7 @@ function AiEntry({ navigate, accounts, onSaved }: { navigate: (screen: Screen) =
   if (saved && analysis) {
     return (
       <>
-        <PageTitle title="C'est enregistré" subtitle="L'IA a préparé l'opération, tu as gardé le dernier mot." />
+        <PageTitle title="C'est enregistré" subtitle="Le Coach a préparé l'opération, tu as gardé le dernier mot." />
         <div className="ai-success">
           <span>✓</span>
           <small>{analysis.type.toUpperCase()} · {analysis.category.toUpperCase()}</small>
@@ -576,12 +576,12 @@ function AiEntry({ navigate, accounts, onSaved }: { navigate: (screen: Screen) =
       <PageTitle title="Dis-le, ZEA le range" subtitle="Décris une dépense ou un revenu comme tu parlerais à un proche." />
       <div className="ai-intro">
         <span>✦</span>
-        <div><strong>Assistant de saisie</strong><p>Je détecte le montant, la catégorie et le compte. Rien n'est enregistré sans ta validation.</p></div>
-        <small>MODE DÉMO · PRÊT POUR GEMINI</small>
+        <div><strong>Saisie par le Coach</strong><p>Le Coach détecte le montant, la catégorie et le compte. Rien n'est enregistré sans ta validation.</p></div>
+        <small>COACH ZEA · SAISIE INTELLIGENTE</small>
       </div>
       <form className="ai-composer" onSubmit={(e) => { e.preventDefault(); runAnalysis(); }}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Ex. J'ai payé 5 000 F de transport avec Wave" aria-label="Décrire une opération" />
-        <div><button type="button" className="voice-button" onClick={() => setText("J'ai payé 12 000 F de forfait internet avec Moov Money")}>◉ Parler</button><button type="submit">Analyser <Icon name="arrow" size={18} /></button></div>
+        <div><button type="button" className="voice-button" onClick={() => setText("J'ai payé 12 000 F de forfait internet avec Moov Money")}>◉ Dicter</button><button type="submit">Analyser <Icon name="arrow" size={18} /></button></div>
       </form>
       {!analysis && <>
         <h3 className="eyebrow">ESSAIE UN EXEMPLE</h3>
@@ -589,19 +589,19 @@ function AiEntry({ navigate, accounts, onSaved }: { navigate: (screen: Screen) =
       </>}
       {analysis && (
         <div className="ai-analysis">
-          <div className="ai-analysis-head"><span>✦ Analyse terminée</span><b>{analysis.confidence} % de confiance</b></div>
+          <div className="ai-analysis-head"><span>✦ Analyse du Coach</span><b>{analysis.confidence} % de confiance</b></div>
           <div className="ai-fields">
             <label><span>TYPE</span><input value={analysis.type} onChange={(e) => setAnalysis({ ...analysis, type: e.target.value === "Revenu" ? "Revenu" : "Dépense" })} /></label>
             <label><span>MONTANT</span><input value={`${money(analysis.amount)} F`} onChange={() => {}} /></label>
             <label><span>CATÉGORIE</span><input value={analysis.category} onChange={(e) => setAnalysis({ ...analysis, category: e.target.value })} /></label>
             <label><span>COMPTE</span><input value={analysis.account} onChange={(e) => setAnalysis({ ...analysis, account: e.target.value })} /></label>
           </div>
-          <div className="ai-observation"><strong>Ce que ZEA a remarqué</strong><p>{analysis.note}</p>{analysis.amount > 10000 && analysis.type === "Dépense" && <span>Cette dépense est supérieure à ta moyenne habituelle de 8 200 F.</span>}</div>
+          <div className="ai-observation"><strong>Ce que le Coach a remarqué</strong><p>{analysis.note}</p>{analysis.amount > 10000 && analysis.type === "Dépense" && <span>Cette dépense est supérieure à ta moyenne habituelle.</span>}</div>
           <Button onClick={doSave}>Valider et enregistrer <Icon name="arrow" /></Button>
           <button className="secondary-link" onClick={() => setAnalysis(null)}>Modifier ma phrase</button>
         </div>
       )}
-      <Banner><strong>Tu gardes toujours le contrôle.</strong><span>L'IA propose et organise. Elle ne peut ni payer, ni transférer, ni enregistrer sans ta validation.</span></Banner>
+      <Banner><strong>Tu gardes toujours le contrôle.</strong><span>Le Coach propose et organise. Il ne peut ni payer, ni transférer, ni enregistrer sans ta validation.</span></Banner>
     </>
   );
 }
@@ -1076,38 +1076,131 @@ function DebtForm({ navigate, onRefresh }: { navigate: (screen: Screen) => void;
 
 // ── Coach (kept as demo) ──
 
-function Coach({ navigate }: { navigate: (screen: Screen) => void }) {
+function CoachScreen({ navigate }: { navigate: (screen: Screen) => void }) {
+  const [dashboard, setDashboard] = useState<CoachDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [convoId, setConvoId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<CoachMessageData[]>([]);
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [dash] = await Promise.all([
+        coachApi.dashboard(),
+        coachApi.generateInsights(),
+      ]);
+      setDashboard(dash);
+    } catch { /* empty */ }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { loadDashboard(); }, [loadDashboard]);
+
   const suggestions = [
-    "Est-ce que je peux dépenser 20 000 F ?",
     "Où part le plus mon argent ?",
-    "Combien puis-je épargner ce mois-ci ?",
-    "Pourquoi mes dépenses augmentent ?",
+    "Combien puis-je épargner ce mois ?",
+    "Quelle est ma situation financière ?",
+    "Que dois-je améliorer ?",
   ];
-  const ask = (text: string) => {
-    setQuestion(text);
-    setAnswer("Tes dépenses restent dans la limite prévue. Garde une marge pour les dépenses essentielles de fin de mois.");
+
+  const ask = async (text: string) => {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    setQuestion("");
+    try {
+      let cId = convoId;
+      if (!cId) {
+        const convo = await coachApi.createConversation("coach");
+        cId = convo.id;
+        setConvoId(cId);
+      }
+      setMessages((prev) => [...prev, { id: `temp-${Date.now()}`, conversationId: cId!, role: "user", content: text, createdAt: new Date().toISOString() }]);
+      const reply = await coachApi.sendMessage(cId!, text);
+      setMessages((prev) => [...prev.filter((m) => !m.id.startsWith("temp-") || m.role !== "user" || m.content !== text), { id: `u-${Date.now()}`, conversationId: cId!, role: "user", content: text, createdAt: new Date().toISOString() }, reply]);
+    } catch {
+      setMessages((prev) => [...prev, { id: `err-${Date.now()}`, conversationId: "", role: "assistant", content: "Erreur de connexion. Réessaie.", createdAt: new Date().toISOString() }]);
+    }
+    setSending(false);
   };
+
+  const severityIcon = (s: string) => s === "critical" ? "🔴" : s === "high" ? "🟠" : s === "positive" ? "🟢" : "🔵";
+
+  if (loading) {
+    return <><PageTitle title="Coach ZEA" subtitle="Ton coach financier personnel." /><div style={{ padding: "60px 0", textAlign: "center", color: "var(--muted)" }}>Analyse en cours...</div></>;
+  }
+
   return (
     <>
-      <PageTitle title="Ton coach ZEA" subtitle="Des réponses basées sur tes chiffres réels." />
-      <button className="ai-entry-link" onClick={() => navigate("ai-entry")}><span>✦</span><span><strong>Enregistrer avec l'IA</strong><small>Décris simplement ce que tu viens de payer</small></span><b>→</b></button>
-      <div className="coach-hero">
-        <span className="spark">✦</span>
-        <div><h2>On fait le point ?</h2><p>Je peux t'aider à comprendre tes dépenses et à anticiper la fin du mois.</p></div>
-        <small>Analyse calculée par ZEA · explications par IA</small>
-      </div>
-      <h2 className="section-heading">Questions suggérées</h2>
+      <PageTitle title="Coach ZEA" subtitle="Ton coach financier personnel." />
+
+      {dashboard && (
+        <div className="coach-hero">
+          <span className="spark">✦</span>
+          <div><h2>Conseil du moment</h2><p>{dashboard.advice}</p></div>
+          <small>COACH ZEA · ANALYSE EN TEMPS RÉEL</small>
+        </div>
+      )}
+
+      {dashboard && dashboard.insights.length > 0 && (
+        <>
+          <h3 className="eyebrow">ANALYSES DU COACH</h3>
+          <div className="stack" style={{ gap: 12 }}>
+            {dashboard.insights.map((insight) => (
+              <div className="coach-insight-card" key={insight.id}>
+                <span>{severityIcon(insight.severity)}</span>
+                <div><strong>{insight.title}</strong><p>{insight.description}</p></div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {dashboard && dashboard.topCategories.length > 0 && (
+        <>
+          <h3 className="eyebrow">OÙ VA TON ARGENT</h3>
+          <div className="coach-top-cats">
+            {dashboard.topCategories.map((cat) => (
+              <div key={cat.categoryId}>
+                <span>{cat.categoryIcon}</span>
+                <strong>{cat.categoryName}</strong>
+                <b>{money(cat.total)} F</b>
+                <small>{cat.percent} %</small>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <h2 className="section-heading">Parle au Coach</h2>
       <div className="stack suggestions">
         {suggestions.map((item) => <button key={item} onClick={() => ask(item)}>{item}</button>)}
       </div>
-      {answer && <div className="coach-answer"><strong>{question}</strong><p>{answer}</p></div>}
-      <form className="question-box" onSubmit={(e) => { e.preventDefault(); if (question.trim()) ask(question); }}>
-        <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Pose ta question à ZEA..." aria-label="Question à ZEA" />
-        <button type="submit" aria-label="Envoyer"><Icon name="arrow" /></button>
+
+      {messages.length > 0 && (
+        <div className="coach-messages">
+          {messages.map((msg) => (
+            <div key={msg.id} className={`coach-msg ${msg.role}`}>
+              {msg.role === "assistant" && <span className="coach-msg-avatar">✦</span>}
+              <div className="coach-msg-bubble"><p>{msg.content}</p></div>
+            </div>
+          ))}
+          {sending && <div className="coach-msg assistant"><span className="coach-msg-avatar">✦</span><div className="coach-msg-bubble"><p style={{ color: "var(--muted)" }}>Réflexion en cours...</p></div></div>}
+        </div>
+      )}
+
+      <form className="question-box" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
+        <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Pose ta question au Coach ZEA..." aria-label="Question au Coach ZEA" />
+        <button type="submit" aria-label="Envoyer" disabled={sending}><Icon name="arrow" /></button>
       </form>
-      <Banner><span>ZEA est un outil de suivi et d'éducation budgétaire. Les chiffres sont déclaratifs. Aucun argent n'est détenu ou transféré par ZEA.</span></Banner>
+
+      <div className="coach-quick-links">
+        <button onClick={() => navigate("statistics")}>📊 Insights détaillés</button>
+        <button onClick={() => navigate("budget")}>💰 Mon budget</button>
+      </div>
+
+      <Banner><strong>Le Coach ZEA analyse tes données déclarées.</strong><span>Il ne détient aucun fonds et ne déclenche aucune transaction.</span></Banner>
     </>
   );
 }
@@ -1750,7 +1843,7 @@ export default function App() {
   return (
     <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout}>
       {screen === "dashboard" && <Dashboard navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} accounts={store.accounts} operations={store.operations} budget={store.budget} totalBalance={store.totalBalance} monthExpenses={store.monthExpenses} userName={userName} />}
-      {screen === "ai-entry" && <AiEntry navigate={navigate} accounts={store.accounts} onSaved={refreshOpsAndAccounts} />}
+      {screen === "ai-entry" && <SmartEntry navigate={navigate} accounts={store.accounts} onSaved={refreshOpsAndAccounts} />}
       {screen === "activity" && <Activity navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} operations={store.operations} monthExpenses={store.monthExpenses} />}
       {screen === "accounts" && <AccountsScreen navigate={navigate} selectAccount={(id) => setSelectedAccountId(id)} accounts={store.accounts} totalBalance={store.totalBalance} />}
       {screen === "transfer" && <Transfer navigate={navigate} accounts={store.accounts} onDone={refreshOpsAndAccounts} />}
@@ -1763,7 +1856,7 @@ export default function App() {
       {screen === "debts" && <DebtsScreen navigate={navigate} selectDebt={(id) => setSelectedDebtId(id)} debts={store.debts} />}
       {screen === "debt-form" && <DebtForm navigate={navigate} onRefresh={store.refreshDebts} />}
       {screen === "debt-detail" && <DebtDetailScreen navigate={navigate} debt={selectedDebt} onRefresh={store.refreshDebts} />}
-      {screen === "coach" && <Coach navigate={navigate} />}
+      {screen === "coach" && <CoachScreen navigate={navigate} />}
       {screen === "budget" && <BudgetScreen budget={store.budget} monthExpenses={store.monthExpenses} />}
       {screen === "operation-form" && <OperationFormScreen navigate={navigate} accounts={store.accounts} onDone={refreshOpsAndAccounts} />}
       {screen === "operation-detail" && <OperationDetailScreen navigate={navigate} operation={selectedOperation} />}

@@ -124,6 +124,22 @@ export const notificationsApi = {
   unreadCount: () => api.get<number>("/notifications/unread-count"),
 };
 
+// ── Coach ZEA ──
+export const coachApi = {
+  profile: () => api.get<CoachProfileData>("/coach/profile"),
+  updateProfile: (data: { enabled?: boolean; tone?: string; onboardingDone?: boolean }) =>
+    api.patch<CoachProfileData>("/coach/profile", data),
+  dashboard: () => api.get<CoachDashboard>("/coach/dashboard"),
+  insights: () => api.get<CoachInsightData[]>("/coach/insights"),
+  generateInsights: () => api.post<CoachInsightData[]>("/coach/insights/generate"),
+  dismissInsight: (id: string) => api.patch(`/coach/insights/${id}/dismiss`, {}),
+  conversations: () => api.get<CoachConversationData[]>("/coach/conversations"),
+  createConversation: (context?: string) => api.post<CoachConversationData>("/coach/conversations", { context }),
+  getConversation: (id: string) => api.get<CoachConversationDetail>(`/coach/conversations/${id}`),
+  sendMessage: (id: string, message: string) => api.post<CoachMessageData>(`/coach/conversations/${id}/messages`, { message }),
+  deleteConversation: (id: string) => api.delete(`/coach/conversations/${id}`),
+};
+
 // ── Export ──
 export const exportApi = {
   json: () => api.get<unknown>("/export/json"),
@@ -385,4 +401,51 @@ export type CreateRecurringRule = {
   frequency: string;
   dayOfMonth?: number;
   dayOfWeek?: number;
+};
+
+export type CoachProfileData = {
+  id: string;
+  userId: string;
+  enabled: boolean;
+  tone: string;
+  autonomy: string;
+  onboardingDone: boolean;
+};
+
+export type CoachInsightData = {
+  id: string;
+  type: string;
+  title: string;
+  description: string;
+  severity: string;
+  status: string;
+  createdAt: string;
+};
+
+export type CoachDashboard = {
+  profile: CoachProfileData;
+  summary: FinancialSummary;
+  topCategories: CategoryBreakdown[];
+  comparison: { expensesChange: number; incomeChange: number };
+  advice: string;
+  insights: CoachInsightData[];
+};
+
+export type CoachConversationData = {
+  id: string;
+  title?: string;
+  context?: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: CoachMessageData[];
+};
+
+export type CoachConversationDetail = CoachConversationData;
+
+export type CoachMessageData = {
+  id: string;
+  conversationId: string;
+  role: string;
+  content: string;
+  createdAt: string;
 };
