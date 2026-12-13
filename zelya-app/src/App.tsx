@@ -1932,6 +1932,7 @@ export default function App() {
   const [selectedOperationId, setSelectedOperationId] = useState<string | null>(null);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [selectedDebtId, setSelectedDebtId] = useState<string | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
 
   const navigate = (next: Screen) => {
     setScreen(next);
@@ -1963,7 +1964,6 @@ export default function App() {
   const refreshOpsAndAccounts = async () => { await store.refreshOperations(); await store.refreshAccounts(); };
 
   const handleLogout = () => { store.logout(); setScreen("login"); };
-  const [quickOpen, setQuickOpen] = useState(false);
 
   return (
     <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout} onQuickAdd={() => setQuickOpen(true)}>
