@@ -15,3 +15,7 @@ services:
         value: https://zea-frontend.vercel.app
       - key: NODE_ENV
         value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash-preview-05-20
