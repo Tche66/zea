@@ -32,7 +32,9 @@ type Screen =
   | "statistics"
   | "settings"
   | "recurring"
-  | "recurring-form";
+  | "recurring-form"
+  | "quick-entry"
+  | "coach-chat";
 
 const money = (value: number) =>
   new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
@@ -71,7 +73,7 @@ function Icon({
   name,
   size = 24,
 }: {
-  name: "home" | "activity" | "insights" | "coach" | "plus" | "arrow" | "bell" | "eye";
+  name: "home" | "activity" | "insights" | "coach" | "plus" | "arrow" | "bell" | "eye" | "mic" | "send" | "back";
   size?: number;
 }) {
   const common = {
@@ -133,6 +135,27 @@ function Icon({
       <svg {...common}>
         <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
         <circle cx="12" cy="12" r="2.5" />
+      </svg>
+    );
+  if (name === "mic")
+    return (
+      <svg {...common}>
+        <rect x="9" y="2" width="6" height="12" rx="3" />
+        <path d="M5 10a7 7 0 0 0 14 0" />
+        <path d="M12 18v4M8 22h8" />
+      </svg>
+    );
+  if (name === "send")
+    return (
+      <svg {...common}>
+        <path d="M22 2 11 13" />
+        <path d="M22 2 15 22l-4-9-9-4Z" />
+      </svg>
+    );
+  if (name === "back")
+    return (
+      <svg {...common}>
+        <path d="M19 12H5M12 5l-7 7 7 7" />
       </svg>
     );
   return (
@@ -483,34 +506,47 @@ function Dashboard({
   );
 }
 
-// ── Quick Entry (2-click, zero AI) ──
+// ── Quick Entry (full screen, voice real-time, zero AI) ──
 
-function QuickEntry({ accounts, onSaved, onClose }: { accounts: Account[]; onSaved: () => void; onClose: () => void }) {
+function QuickEntryScreen({ navigate, accounts, onSaved }: { navigate: (screen: Screen) => void; accounts: Account[]; onSaved: () => void }) {
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const recognitionRef = useRef<any>(null);
 
   useEffect(() => { inputRef.current?.focus(); }, []);
 
   const parsed = text.trim() ? analyseExpense(text) : null;
 
-  const startVoice = () => {
+  const toggleVoice = () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) { alert("La reconnaissance vocale n'est pas supportée sur ce navigateur."); return; }
+    if (!SpeechRecognition) { alert("Reconnaissance vocale non supportée sur ce navigateur."); return; }
     const recognition = new SpeechRecognition();
     recognition.lang = "fr-FR";
-    recognition.continuous = false;
-    recognition.interimResults = false;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognitionRef.current = recognition;
     setListening(true);
+    let finalText = text;
     recognition.onresult = (event: any) => {
-      const transcript = event.results[0][0].transcript;
-      setText(transcript);
-      setListening(false);
+      let interim = "";
+      let final = finalText;
+      for (let i = 0; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) { final = (final ? final + " " : "") + t; finalText = final; }
+        else { interim = t; }
+      }
+      setText(final + (interim ? " " + interim : ""));
     };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
+    recognition.onerror = () => { setListening(false); recognitionRef.current = null; };
+    recognition.onend = () => { setListening(false); recognitionRef.current = null; };
     recognition.start();
   };
 
@@ -528,7 +564,6 @@ function QuickEntry({ accounts, onSaved, onClose }: { accounts: Account[]; onSav
       });
       onSaved();
       setDone(true);
-      setTimeout(() => onClose(), 1200);
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : "Erreur");
     }
@@ -537,65 +572,90 @@ function QuickEntry({ accounts, onSaved, onClose }: { accounts: Account[]; onSav
 
   if (done && parsed) {
     return (
-      <div className="quick-overlay" onClick={onClose}>
-        <div className="quick-sheet quick-done" onClick={(e) => e.stopPropagation()}>
-          <span className="quick-check">✓</span>
+      <>
+        <div className="qe-success">
+          <span className="qe-success-icon">✓</span>
+          <small>{parsed.type.toUpperCase()} · {parsed.category.toUpperCase()}</small>
           <strong>{parsed.type === "Revenu" ? "+" : "−"}{money(parsed.amount)} F</strong>
-          <small>{parsed.description}</small>
+          <p>{parsed.description}</p>
         </div>
-      </div>
+        <Button onClick={() => navigate("activity")}>Voir dans mon activité</Button>
+        <button className="secondary-link" onClick={() => { setDone(false); setText(""); }}>Nouvelle saisie</button>
+      </>
     );
   }
 
   return (
-    <div className="quick-overlay" onClick={onClose}>
-      <div className="quick-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="quick-header">
-          <strong>Saisie rapide</strong>
-          <button onClick={onClose} className="quick-close">✕</button>
-        </div>
+    <>
+      <div className="qe-top">
+        <button className="qe-back" onClick={() => navigate("dashboard")}><Icon name="back" size={22} /></button>
+        <h1>Saisie rapide</h1>
+        <div />
+      </div>
 
-        <div className="quick-input-row">
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Ex: garba 3500 wave"
-            className="quick-input"
-            onKeyDown={(e) => { if (e.key === "Enter" && parsed) save(); }}
-          />
-          <button className={`quick-mic${listening ? " listening" : ""}`} onClick={startVoice} aria-label="Dicter">
-            {listening ? "●" : "◉"}
+      <div className="qe-voice-zone">
+        <button className={`qe-mic-btn${listening ? " active" : ""}`} onClick={toggleVoice} aria-label={listening ? "Arrêter" : "Dicter"}>
+          <Icon name="mic" size={32} />
+          {listening && <span className="qe-mic-ring" />}
+          {listening && <span className="qe-mic-ring ring2" />}
+        </button>
+        <p className="qe-mic-label">{listening ? "Je t'écoute..." : "Appuie pour dicter"}</p>
+      </div>
+
+      <div className="qe-or"><span>ou écris directement</span></div>
+
+      <textarea
+        ref={inputRef}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Ex: garba 3500 wave&#10;taxi 4800 cash&#10;salaire 320000 orange"
+        className="qe-textarea"
+        rows={3}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && parsed && parsed.amount > 0) { e.preventDefault(); save(); } }}
+      />
+
+      {text.trim() && !parsed?.amount && (
+        <p className="quick-hint">Ajoute un montant. Ex: "garba 3500 wave"</p>
+      )}
+
+      {parsed && parsed.amount > 0 && (
+        <div className="qe-result">
+          <div className="quick-tags">
+            <span className={parsed.type === "Revenu" ? "tag-income" : "tag-expense"}>{parsed.type}</span>
+            <span className="tag-cat">{parsed.category}</span>
+            <span className="tag-account">{parsed.account}</span>
+          </div>
+          <div className="qe-amount-row">
+            <strong>{parsed.type === "Revenu" ? "+" : "−"}{money(parsed.amount)} F</strong>
+            <small>{parsed.description}</small>
+          </div>
+          <button className="quick-save" onClick={save} disabled={saving}>
+            {saving ? "Enregistrement..." : "Enregistrer"} <Icon name="arrow" size={18} />
           </button>
         </div>
+      )}
 
-        {text.trim() && !parsed?.amount && (
-          <p className="quick-hint">Ajoute un montant. Ex: "garba 3500 wave"</p>
-        )}
-
-        {parsed && parsed.amount > 0 && (
-          <div className="quick-result">
-            <div className="quick-tags">
-              <span className={parsed.type === "Revenu" ? "tag-income" : "tag-expense"}>{parsed.type}</span>
-              <span className="tag-cat">{parsed.category}</span>
-              <span className="tag-account">{parsed.account}</span>
-            </div>
-            <div className="quick-amount">
-              <strong>{parsed.type === "Revenu" ? "+" : "−"}{money(parsed.amount)} F</strong>
-            </div>
-            <button className="quick-save" onClick={save} disabled={saving}>
-              {saving ? "..." : "Enregistrer"} ✓
-            </button>
+      {!text.trim() && (
+        <>
+          <h3 className="eyebrow">EXEMPLES</h3>
+          <div className="qe-examples">
+            {[
+              { text: "garba 3500 wave", icon: "🍲" },
+              { text: "taxi yango 4800 cash", icon: "🚕" },
+              { text: "salaire 320000 orange", icon: "💰" },
+              { text: "forfait 5000 moov", icon: "📱" },
+              { text: "loyer 85000 bank", icon: "🏠" },
+            ].map((ex) => (
+              <button key={ex.text} onClick={() => setText(ex.text)}>
+                <span>{ex.icon}</span>{ex.text}
+              </button>
+            ))}
           </div>
-        )}
+        </>
+      )}
 
-        <div className="quick-examples">
-          {["garba 3500 wave", "taxi 2000 cash", "salaire 320000 orange"].map((ex) => (
-            <button key={ex} onClick={() => setText(ex)}>{ex}</button>
-          ))}
-        </div>
-      </div>
-    </div>
+      <Banner><strong>Tu gardes le contrôle.</strong><span>Le Coach détecte automatiquement. Rien n'est enregistré sans ta validation.</span></Banner>
+    </>
   );
 }
 
@@ -1203,10 +1263,6 @@ function DebtForm({ navigate, onRefresh }: { navigate: (screen: Screen) => void;
 function CoachScreen({ navigate }: { navigate: (screen: Screen) => void }) {
   const [dashboard, setDashboard] = useState<CoachDashboard | null>(null);
   const [loading, setLoading] = useState(true);
-  const [convoId, setConvoId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<CoachMessageData[]>([]);
-  const [question, setQuestion] = useState("");
-  const [sending, setSending] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -1221,33 +1277,6 @@ function CoachScreen({ navigate }: { navigate: (screen: Screen) => void }) {
   }, []);
 
   useEffect(() => { loadDashboard(); }, [loadDashboard]);
-
-  const suggestions = [
-    "Où part le plus mon argent ?",
-    "Combien puis-je épargner ce mois ?",
-    "Quelle est ma situation financière ?",
-    "Que dois-je améliorer ?",
-  ];
-
-  const ask = async (text: string) => {
-    if (!text.trim() || sending) return;
-    setSending(true);
-    setQuestion("");
-    try {
-      let cId = convoId;
-      if (!cId) {
-        const convo = await coachApi.createConversation("coach");
-        cId = convo.id;
-        setConvoId(cId);
-      }
-      setMessages((prev) => [...prev, { id: `temp-${Date.now()}`, conversationId: cId!, role: "user", content: text, createdAt: new Date().toISOString() }]);
-      const reply = await coachApi.sendMessage(cId!, text);
-      setMessages((prev) => [...prev.filter((m) => !m.id.startsWith("temp-") || m.role !== "user" || m.content !== text), { id: `u-${Date.now()}`, conversationId: cId!, role: "user", content: text, createdAt: new Date().toISOString() }, reply]);
-    } catch {
-      setMessages((prev) => [...prev, { id: `err-${Date.now()}`, conversationId: "", role: "assistant", content: "Erreur de connexion. Réessaie.", createdAt: new Date().toISOString() }]);
-    }
-    setSending(false);
-  };
 
   const severityIcon = (s: string) => s === "critical" ? "🔴" : s === "high" ? "🟠" : s === "positive" ? "🟢" : "🔵";
 
@@ -1297,35 +1326,121 @@ function CoachScreen({ navigate }: { navigate: (screen: Screen) => void }) {
         </>
       )}
 
-      <h2 className="section-heading">Parle au Coach</h2>
-      <div className="stack suggestions">
-        {suggestions.map((item) => <button key={item} onClick={() => ask(item)}>{item}</button>)}
-      </div>
-
-      {messages.length > 0 && (
-        <div className="coach-messages">
-          {messages.map((msg) => (
-            <div key={msg.id} className={`coach-msg ${msg.role}`}>
-              {msg.role === "assistant" && <span className="coach-msg-avatar">✦</span>}
-              <div className="coach-msg-bubble"><p>{msg.content}</p></div>
-            </div>
-          ))}
-          {sending && <div className="coach-msg assistant"><span className="coach-msg-avatar">✦</span><div className="coach-msg-bubble"><p style={{ color: "var(--muted)" }}>Réflexion en cours...</p></div></div>}
-        </div>
-      )}
-
-      <form className="question-box" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
-        <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Pose ta question au Coach ZEA..." aria-label="Question au Coach ZEA" />
-        <button type="submit" aria-label="Envoyer" disabled={sending}><Icon name="arrow" /></button>
-      </form>
+      <button className="coach-chat-cta" onClick={() => navigate("coach-chat")}>
+        <span className="coach-chat-cta-icon">✦</span>
+        <div><strong>Discuter avec le Coach</strong><p>Pose tes questions sur tes finances, ton budget, ton épargne...</p></div>
+        <Icon name="arrow" size={20} />
+      </button>
 
       <div className="coach-quick-links">
-        <button onClick={() => navigate("statistics")}>📊 Insights détaillés</button>
-        <button onClick={() => navigate("budget")}>💰 Mon budget</button>
+        <button onClick={() => navigate("statistics")}>📊 Insights</button>
+        <button onClick={() => navigate("budget")}>💰 Budget</button>
+        <button onClick={() => navigate("quick-entry")}>＋ Saisie</button>
+        <button onClick={() => navigate("goals")}>🎯 Objectifs</button>
       </div>
 
       <Banner><strong>Le Coach ZEA analyse tes données déclarées.</strong><span>Il ne détient aucun fonds et ne déclenche aucune transaction.</span></Banner>
     </>
+  );
+}
+
+// ── Coach Chat (dedicated full screen) ──
+
+function CoachChatScreen({ navigate }: { navigate: (screen: Screen) => void }) {
+  const [convoId, setConvoId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<CoachMessageData[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+
+  const send = async (text?: string) => {
+    const msg = text ?? input;
+    if (!msg.trim() || sending) return;
+    setInput("");
+    setSending(true);
+    try {
+      let cId = convoId;
+      if (!cId) {
+        const convo = await coachApi.createConversation("coach-chat");
+        cId = convo.id;
+        setConvoId(cId);
+      }
+      const userMsg: CoachMessageData = { id: `u-${Date.now()}`, conversationId: cId!, role: "user", content: msg, createdAt: new Date().toISOString() };
+      setMessages((prev) => [...prev, userMsg]);
+      const reply = await coachApi.sendMessage(cId!, msg);
+      setMessages((prev) => [...prev, reply]);
+    } catch {
+      setMessages((prev) => [...prev, { id: `err-${Date.now()}`, conversationId: "", role: "assistant", content: "Erreur de connexion. Réessaie.", createdAt: new Date().toISOString() }]);
+    }
+    setSending(false);
+    inputRef.current?.focus();
+  };
+
+  const suggestions = [
+    "Quelle est ma situation ?",
+    "Où part mon argent ?",
+    "Combien puis-je épargner ?",
+    "Que dois-je améliorer ?",
+    "Mon budget est-il respecté ?",
+    "Compare avec le mois dernier",
+  ];
+
+  return (
+    <div className="chat-screen">
+      <div className="chat-topbar">
+        <button className="qe-back" onClick={() => navigate("coach")}><Icon name="back" size={22} /></button>
+        <div className="chat-topbar-title">
+          <span className="chat-avatar-sm">✦</span>
+          <div><strong>Coach ZEA</strong><small>{sending ? "Réflexion..." : "En ligne"}</small></div>
+        </div>
+        <div />
+      </div>
+
+      <div className="chat-messages">
+        {messages.length === 0 && (
+          <div className="chat-welcome">
+            <span className="chat-welcome-icon">✦</span>
+            <h2>Salut ! Je suis ton Coach.</h2>
+            <p>Pose-moi une question sur tes finances. J'analyse tes données réelles pour te répondre.</p>
+            <div className="chat-suggestions">
+              {suggestions.map((s) => (
+                <button key={s} onClick={() => send(s)}>{s}</button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {messages.map((msg) => (
+          <div key={msg.id} className={`chat-bubble ${msg.role}`}>
+            {msg.role === "assistant" && <span className="chat-bubble-avatar">✦</span>}
+            <div className="chat-bubble-content"><p>{msg.content}</p></div>
+          </div>
+        ))}
+        {sending && (
+          <div className="chat-bubble assistant">
+            <span className="chat-bubble-avatar">✦</span>
+            <div className="chat-bubble-content chat-typing"><span /><span /><span /></div>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <form className="chat-input-bar" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input
+          ref={inputRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Pose ta question..."
+          disabled={sending}
+        />
+        <button type="submit" disabled={sending || !input.trim()} aria-label="Envoyer">
+          <Icon name="send" size={20} />
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -1966,8 +2081,7 @@ export default function App() {
   const handleLogout = () => { store.logout(); setScreen("login"); };
 
   return (
-    <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout} onQuickAdd={() => setQuickOpen(true)}>
-      {quickOpen && <QuickEntry accounts={store.accounts} onSaved={refreshOpsAndAccounts} onClose={() => setQuickOpen(false)} />}
+    <Layout active={active} navigate={navigate} menuOpen={menuOpen} setMenuOpen={setMenuOpen} userInitial={userInitial} userName={userName} onLogout={handleLogout} onQuickAdd={() => navigate("quick-entry")}>
       {screen === "dashboard" && <Dashboard navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} accounts={store.accounts} operations={store.operations} budget={store.budget} totalBalance={store.totalBalance} monthExpenses={store.monthExpenses} userName={userName} />}
       {screen === "ai-entry" && <SmartEntry navigate={navigate} accounts={store.accounts} onSaved={refreshOpsAndAccounts} />}
       {screen === "activity" && <Activity navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} operations={store.operations} monthExpenses={store.monthExpenses} />}
@@ -1988,6 +2102,8 @@ export default function App() {
       {screen === "operation-detail" && <OperationDetailScreen navigate={navigate} operation={selectedOperation} />}
       {screen === "account-detail" && <AccountDetailScreen navigate={navigate} selectOperation={(id) => setSelectedOperationId(id)} account={selectedAccount} operations={store.operations} />}
       {screen === "account-form" && <AccountFormScreen navigate={navigate} onDone={store.refreshAccounts} />}
+      {screen === "quick-entry" && <QuickEntryScreen navigate={navigate} accounts={store.accounts} onSaved={refreshOpsAndAccounts} />}
+      {screen === "coach-chat" && <CoachChatScreen navigate={navigate} />}
       {screen === "statistics" && <StatisticsScreen navigate={navigate} />}
       {screen === "settings" && <SettingsScreen navigate={navigate} />}
       {screen === "recurring" && <RecurringScreen navigate={navigate} />}
