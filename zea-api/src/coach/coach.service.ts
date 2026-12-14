@@ -203,16 +203,23 @@ export class CoachService {
       data: { conversationId: convo.id, role: 'user', content },
     });
 
-    const fullContext = await this.buildFullContext(userId);
-
     let responseText: string;
-    if (this.gemini.isAvailable) {
-      responseText = await this.getGeminiChat(content, convo.messages, fullContext);
-    } else {
-      responseText = await this.generateLocalResponse(content, fullContext);
+    try {
+      const fullContext = await this.buildFullContext(userId);
+
+      if (this.gemini.isAvailable) {
+        responseText = await this.getGeminiChat(content, convo.messages, fullContext);
+      } else {
+        responseText = await this.generateLocalResponse(content, fullContext);
+      }
+    } catch (err) {
+      this.logger.error('Coach response generation failed, using simple fallback', err);
+      responseText = await this.generateLocalResponse(content, '');
     }
 
-    await this.learnFromInteraction(userId, content);
+    try { await this.learnFromInteraction(userId, content); } catch (err) {
+      this.logger.warn('Learning failed (non-blocking)', err);
+    }
 
     const assistantMsg = await this.prisma.coachMessage.create({
       data: { conversationId: convo.id, role: 'assistant', content: responseText },
@@ -242,8 +249,8 @@ export class CoachService {
       this.prisma.debt.findMany({ where: { userId, remainingAmount: { gt: 0 } } }),
       this.prisma.account.findMany({ where: { userId } }),
       this.prisma.operation.findMany({ where: { userId }, orderBy: { date: 'desc' }, take: 15, include: { category: true, account: true } }),
-      (this.prisma as any).coachMemory.findMany({ where: { userId }, orderBy: { updatedAt: 'desc' }, take: 20 }),
-      this.prisma.recurringRule.findMany({ where: { userId, active: true } }),
+      (this.prisma as any).coachMemory.findMany({ where: { userId }, orderBy: { updatedAt: 'desc' }, take: 20 }).catch(() => []),
+      this.prisma.recurringRule.findMany({ where: { userId, active: true } }).catch(() => []),
     ]);
 
     const topCats = cashFlow.byCategory.slice(0, 6).map((c: any) => `  - ${c.categoryName}: ${m(c.total)} F (${c.percent}%)`).join('\n');
