@@ -73,14 +73,19 @@ export class CoachService {
       this.engine.summary(userId),
       this.engine.cashFlow(userId),
       this.engine.monthComparison(userId),
-      this.getActiveInsights(userId),
+      this.getActiveInsights(userId).catch(() => []),
       this.getOrCreateProfile(userId),
     ]);
 
     let advice: string;
-    if (this.gemini.isAvailable && (summary.totalIncome > 0 || summary.totalExpenses > 0)) {
-      advice = await this.getGeminiAdvice(userId, summary, cashFlow, comparison);
-    } else {
+    try {
+      if (this.gemini.isAvailable && (summary.totalIncome > 0 || summary.totalExpenses > 0)) {
+        advice = await this.getGeminiAdvice(userId, summary, cashFlow, comparison);
+      } else {
+        advice = this.generateLocalAdvice(summary, cashFlow, comparison);
+      }
+    } catch (err) {
+      this.logger.warn('Dashboard advice failed, using local', err);
       advice = this.generateLocalAdvice(summary, cashFlow, comparison);
     }
 
@@ -103,6 +108,13 @@ export class CoachService {
   }
 
   async generateInsights(userId: string) {
+    try { return await this._generateInsights(userId); } catch (err) {
+      this.logger.warn('generateInsights failed', err);
+      return [];
+    }
+  }
+
+  private async _generateInsights(userId: string) {
     const [summary, cashFlow, comparison] = await Promise.all([
       this.engine.summary(userId),
       this.engine.cashFlow(userId),
@@ -241,16 +253,18 @@ export class CoachService {
   private async buildFullContext(userId: string): Promise<string> {
     const m = (v: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(v);
 
+    const safe = <T>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
+
     const [summary, cashFlow, comparison, goals, debts, accounts, recentOps, memories, recurringRules] = await Promise.all([
       this.engine.summary(userId),
       this.engine.cashFlow(userId),
       this.engine.monthComparison(userId),
-      this.prisma.goal.findMany({ where: { userId } }),
-      this.prisma.debt.findMany({ where: { userId, remainingAmount: { gt: 0 } } }),
-      this.prisma.account.findMany({ where: { userId } }),
-      this.prisma.operation.findMany({ where: { userId }, orderBy: { date: 'desc' }, take: 15, include: { category: true, account: true } }),
-      (this.prisma as any).coachMemory.findMany({ where: { userId }, orderBy: { updatedAt: 'desc' }, take: 20 }).catch(() => []),
-      this.prisma.recurringRule.findMany({ where: { userId, active: true } }).catch(() => []),
+      safe(this.prisma.goal.findMany({ where: { userId } }), []),
+      safe(this.prisma.debt.findMany({ where: { userId, remainingAmount: { gt: 0 } } }), []),
+      safe(this.prisma.account.findMany({ where: { userId } }), []),
+      safe(this.prisma.operation.findMany({ where: { userId }, orderBy: { date: 'desc' }, take: 15, include: { category: true, account: true } }), []),
+      safe((this.prisma as any).coachMemory.findMany({ where: { userId }, orderBy: { updatedAt: 'desc' }, take: 20 }), []),
+      safe((this.prisma as any).recurringRule.findMany({ where: { userId, active: true } }), []),
     ]);
 
     const topCats = cashFlow.byCategory.slice(0, 6).map((c: any) => `  - ${c.categoryName}: ${m(c.total)} F (${c.percent}%)`).join('\n');
