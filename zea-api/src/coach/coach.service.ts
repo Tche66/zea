@@ -215,23 +215,27 @@ export class CoachService {
       data: { conversationId: convo.id, role: 'user', content },
     });
 
-    let responseText: string;
-    try {
-      const fullContext = await this.buildFullContext(userId);
+    let fullContext = '';
+    try { fullContext = await this.buildFullContext(userId); } catch (err) {
+      this.logger.warn('buildFullContext failed', err);
+    }
 
-      if (this.gemini.isAvailable) {
+    let responseText = '';
+
+    if (this.gemini.isAvailable) {
+      try {
         responseText = await this.getGeminiChat(content, convo.messages, fullContext);
-      } else {
-        responseText = await this.generateLocalResponse(content, fullContext);
+      } catch (err) {
+        this.logger.error('Gemini call failed', err);
       }
-    } catch (err) {
-      this.logger.error('Coach response generation failed, using simple fallback', err);
-      responseText = await this.generateLocalResponse(content, '');
     }
 
-    try { await this.learnFromInteraction(userId, content); } catch (err) {
-      this.logger.warn('Learning failed (non-blocking)', err);
+    if (!responseText) {
+      this.logger.warn(`Gemini returned empty for: "${content.slice(0, 50)}". Using smart local.`);
+      responseText = this.smartLocalReply(content, fullContext);
     }
+
+    try { await this.learnFromInteraction(userId, content); } catch { /* non-blocking */ }
 
     const assistantMsg = await this.prisma.coachMessage.create({
       data: { conversationId: convo.id, role: 'assistant', content: responseText },
@@ -404,31 +408,26 @@ ${memoryBlock}`;
     history: { role: string; content: string }[],
     fullContext: string,
   ): Promise<string> {
+    const contextBlock = fullContext || '[Aucune donnée financière disponible. L\'utilisateur vient de commencer.]';
+
     const messages = [
       ...history.slice(-12).map((m) => ({
         role: m.role as 'user' | 'assistant',
         content: m.content,
       })),
-      { role: 'user' as const, content: `${fullContext}\n\n[QUESTION DE L'UTILISATEUR]\n${question}` },
+      { role: 'user' as const, content: `${contextBlock}\n\n[QUESTION DE L'UTILISATEUR]\n${question}` },
     ];
 
-    try {
-      const response = await this.gemini.generateResponse({
-        systemPrompt: SYSTEM_PROMPT,
-        messages,
-      });
+    this.logger.log(`Gemini call: question="${question.slice(0, 50)}", history=${history.length} msgs, context=${contextBlock.length} chars`);
 
-      if (response.content) {
-        if (response.usage) {
-          this.logger.log(`Gemini: ${response.usage.inputTokens} in / ${response.usage.outputTokens} out`);
-        }
-        return response.content;
-      }
-    } catch (err) {
-      this.logger.error('Gemini chat fallback to local', err);
-    }
+    const response = await this.gemini.generateResponse({
+      systemPrompt: SYSTEM_PROMPT,
+      messages,
+    });
 
-    return this.generateLocalResponse(question, fullContext);
+    this.logger.log(`Gemini response: ${response.content ? response.content.length + ' chars' : 'EMPTY'}, usage=${JSON.stringify(response.usage || {})}`);
+
+    return response.content || '';
   }
 
   private generateLocalAdvice(summary: any, cashFlow: any, comparison: any): string {
@@ -447,6 +446,51 @@ ${memoryBlock}`;
       return `Tes dépenses ont bondi de ${comparison.expensesChange}%${top ? `, tirées par ${top.categoryName} (${top.percent}%)` : ''}. Vérifie si c'est ponctuel ou récurrent.`;
     }
     return `Ce mois : ${m(summary.totalIncome)} F de revenus, ${m(summary.totalExpenses)} F de dépenses. Solde : ${m(summary.netBalance)} F.`;
+  }
+
+  private smartLocalReply(question: string, context: string): string {
+    const q = question.toLowerCase().trim();
+    const hasData = context.includes('Revenus :') && !context.includes('Revenus : 0 F\nDépenses : 0 F');
+
+    if (/^(salut|bonjour|hello|hey|coucou|yo|slt|bjr|bonsoir|hi)/.test(q)) {
+      const h = new Date().getHours();
+      const g = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
+      return `${g} ! 😊 Ravi de te parler. Je suis ton Coach ZEA — demande-moi n'importe quoi sur tes finances, je suis là pour t'aider à y voir plus clair.`;
+    }
+    if (/merci|thanks|ok merci/.test(q)) return 'Avec plaisir ! Je suis là quand tu as besoin. 💪';
+    if (/comment.*(va|ça|ca)|ça va|ca va|quoi de neuf/.test(q)) {
+      return hasData
+        ? 'Je vais bien ! Parlons de toi — tu veux qu\'on regarde ensemble tes dépenses du mois, ton épargne, ou tes objectifs ?'
+        : 'Je vais bien ! Pour te donner des conseils pertinents, commence par enregistrer quelques opérations (dépenses et revenus). Après, on pourra analyser ta situation ensemble.';
+    }
+    if (/économi|economi|épargn|epargn|mettre.*côté|economiser/.test(q)) {
+      return hasData
+        ? 'Pour économiser, je te recommande 3 étapes : 1) Identifie tes dépenses non essentielles dans l\'onglet Insights, 2) Fixe un budget mensuel par catégorie, 3) Crée un objectif d\'épargne avec un montant cible. Tu veux commencer par laquelle ?'
+        : 'Pour bien économiser, la première étape est de suivre tes dépenses. Enregistre tes opérations pendant 2-3 semaines, et je pourrai te montrer exactement où tu peux gagner de l\'argent.';
+    }
+    if (/budget|combien.*reste|dépens|depens|où.*argent/.test(q)) {
+      return hasData
+        ? 'Regarde l\'onglet Insights pour voir la répartition de tes dépenses par catégorie. Si tu n\'as pas encore de budget, crée-en un — c\'est l\'outil le plus puissant pour contrôler ses dépenses. Tu veux que je t\'explique comment ?'
+        : 'Pour bien gérer ton budget, commence par enregistrer tes dépenses quotidiennes. Même les petites (garba, transport...). En 2 semaines, tu auras une image claire de où va ton argent.';
+    }
+    if (/objectif|goal|projet|investir/.test(q)) {
+      return 'Les objectifs sont la clé de la motivation ! Va dans "Objectifs" et crée ton premier objectif (fonds d\'urgence, achat, voyage...). Le Coach calculera combien mettre de côté chaque mois pour l\'atteindre.';
+    }
+    if (/dette|prêt|pret|rembours/.test(q)) {
+      return 'Pour bien gérer tes dettes : 1) Enregistre chaque dette dans l\'appli, 2) Priorise celles avec des échéances proches, 3) Rembourse le maximum sur la plus petite dette d\'abord (méthode boule de neige). Tu veux plus de détails ?';
+    }
+    if (/conseil|aide|améliorer|ameliorer|recommand|quoi faire|astuce/.test(q)) {
+      return 'Mes 5 conseils essentiels : 1) Enregistre chaque dépense (même 500 F), 2) Fixe un budget mensuel réaliste, 3) Épargne au moins 10% de tes revenus, 4) Constitue un fonds d\'urgence de 3 mois de dépenses, 5) Revois tes abonnements et charges fixes chaque mois. Par quoi tu veux commencer ?';
+    }
+    if (/protection|securit|urgence|imprévu/.test(q)) {
+      return 'Un fonds d\'urgence, c\'est ta protection financière. L\'objectif : mettre de côté 3 mois de tes dépenses mensuelles. Commence petit — même 10 000 F/mois c\'est un début. Crée un objectif "Fonds d\'urgence" dans l\'appli pour suivre ta progression.';
+    }
+    if (/revenus|salaire|gagn|entré/.test(q)) {
+      return hasData
+        ? 'Vérifie tes revenus dans l\'onglet Activité (filtre "Revenus"). Si tes revenus sont irréguliers, enregistre chaque entrée pour que je puisse t\'aider à budgéter sur la moyenne.'
+        : 'Enregistre tes revenus (salaire, extras, remboursements...) pour que je puisse analyser ta capacité d\'épargne et te proposer un budget adapté.';
+    }
+    return `Bonne question ! Pour te répondre au mieux, dis-moi ce qui t'intéresse :\n\n• "Mon budget" — analyser tes dépenses\n• "Épargne" — comment mettre de côté\n• "Objectifs" — planifier un projet\n• "Conseils" — améliorer ta gestion\n\nOu pose-moi ta question autrement, je m'adapte ! 😊`;
   }
 
   private async generateLocalResponse(question: string, fullContext: string): Promise<string> {
